@@ -1,4 +1,4 @@
-name: One-time HomeFlow stability release 20261120 (no Observability)
+name: HomeFlow production release 20261126 (no Observability)
 on:
   push:
     branches: [main]
@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: homeflow-production-stability-20261120
+  group: homeflow-production-release
   cancel-in-progress: false
 jobs:
   release:
@@ -76,7 +76,7 @@ jobs:
       - name: Read-only four-app CURRENT D1 snapshot integrity and isolated restore check
         run: node scripts/release-current-production-rehearsal.mjs --verify-current
       - name: Verify production bundle without changing remote Worker
-        run: npx wrangler deploy --dry-run --outdir .wrangler/production-stability-check
+        run: npx wrangler deploy --dry-run --outdir .wrangler/production-20261126-check
       - name: Verify no counterpart source changed since tests
         shell: bash
         run: |

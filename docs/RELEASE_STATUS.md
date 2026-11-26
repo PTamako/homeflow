@@ -1,3 +1,5 @@
+> **2026-11-26 生产审查基线（只读核验）：** 唯一正式 Worker/D1；Preview 已退役，R2 保持私有。D1 69 条迁移（最新 0067），74 张表（含系统表），quick_check 正常，外键异常 0。Cron JST 06:00 每日处理，08:00–22:00 每两小时补发（每天9次）；GitHub 健康检查每天4次。家庭审批仅限家庭账本，真机验收仍见 Issue #4。不得重放历史迁移、启用 Observability 或创建 Preview。发布前临时快照核验不替代长期加密 D1+R2 备份。以下历史记录不作为当前配置依据。
+
 > **2026-11-17 最新生产状态（HomeFlow #349）：** 已合并并成功发布 `121551daa2d5d1b5964d27386077f0eff9b4daf2`。正式 Worker 新版本承接 100% 流量，健康检查通过；D1 0061/0062/0063 已全部登记，0063 只扩大已入账家庭账本审批的展示隐藏范围，不删除账本和不可变审计；旧跨成员同意和周期管理员审批入口返回 410，个人财务凭证路径保留。原审批状态为 4 条 applied、2 条 cancelled、0 条未决。夫妻真机 Push、离线、私人资料和 ZIP 恢复仍需用户实机验收；不创建 Preview。详见 `docs/approval-hardening-2026-11-17.md`。以下记录是带日期的历史信息，遇到不同的生产状态以本条和当前实时核验为准。
 
 > **2026-11-12：HomeFlow Preview 已正式弃用。** Cloudflare `homeflow-preview` Worker 与同名 D1 已按用户要求退役，后续只部署 `homeflow` 生产 Worker 与同名生产 D1。开发验证使用本地测试、GitHub CI 和 Wrangler dry-run，**不得再执行 `wrangler deploy --env preview`、创建 Preview D1 或在生产库重放历史迁移**。以下较早的 Preview/Production 双环境流程仅是历史记录，均已失效。

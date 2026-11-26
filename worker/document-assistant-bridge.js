@@ -17,6 +17,27 @@ async function verify(secret,input,sig){
   let mismatch=0;for(let i=0;i<32;i++)mismatch|=expected[i]^actual[i]
   return mismatch===0
 }
+// Bound actual bytes before decoding or authenticating the exact signed text.
+async function readSignedBody(request){
+  const max=8000,declared=request.headers.get('content-length')
+  if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>max))return null
+  if(!request.body)throw new Error('missing_body')
+  const reader=request.body.getReader(),chunks=[]
+  let size=0
+  try{
+    while(true){
+      const {done,value}=await reader.read()
+      if(done)break
+      size+=value.byteLength
+      if(size>max){await reader.cancel().catch(()=>{});return null}
+      chunks.push(value)
+    }
+    const bytes=new Uint8Array(size)
+    let offset=0
+    for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}
+    return new TextDecoder('utf-8',{fatal:true}).decode(bytes)
+  }finally{reader.releaseLock()}
+}
 async function stableUuid(key){
   const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(key)))].slice(0,16)
   digest[6]=(digest[6]&15)|0x40;digest[8]=(digest[8]&63)|0x80
@@ -31,8 +52,10 @@ export async function documentAssistantBridge(request,env){
   const timestamp=request.headers.get('X-DA-Timestamp')||''
   if(!/^\d{13}$/.test(timestamp)||Math.abs(Date.now()-Number(timestamp))>300000)
     return json({ok:false,error:'expired_signature'},401)
-  const raw=await request.text()
-  if(raw.length>8000)return json({ok:false,error:'payload_too_large'},413)
+  let raw;
+  try{raw=await readSignedBody(request)}
+  catch{return json({ok:false,error:'invalid_body'},400)}
+  if(raw===null)return json({ok:false,error:'payload_too_large'},413)
   if(!await verify(secret,`${timestamp}\n${raw}`,request.headers.get('X-DA-Signature')))
     return json({ok:false,error:'invalid_signature'},401)
   let msg;try{msg=JSON.parse(raw)}catch{return json({ok:false,error:'invalid_json'},400)}
@@ -49,7 +72,7 @@ export async function documentAssistantBridge(request,env){
   if(typeof actor!=='string'||!USER.test(actor)||
     !(verifiedSsoActor||allowed(env.JPDA_BRIDGE_ALLOWED_USERS,actor)))
     return json({ok:false,error:'actor_not_authorized'},403)
-  const member=await env.DB.prepare('SELECT household_id,user_id FROM household_members WHERE user_id=?1 LIMIT 1').bind(actor).first()
+  const member=await env.DB.prepare('SELECT hm.household_id,hm.user_id FROM household_members hm JOIN users u ON u.id=hm.user_id WHERE hm.user_id=?1 AND u.disabled_at IS NULL LIMIT 1').bind(actor).first()
   if(!member)return json({ok:false,error:'member_not_found'},403)
   // Only the mapped, signed household member can read the two-person picker.
   // No phone, email, password or unrelated family profile is returned.
@@ -57,7 +80,7 @@ export async function documentAssistantBridge(request,env){
     try{
       const result=await env.DB.prepare(`SELECT hm.user_id id,COALESCE(NULLIF(u.login_name,''),'家庭成员') label
         FROM household_members hm JOIN users u ON u.id=hm.user_id
-        WHERE hm.household_id=?1 ORDER BY u.login_name LIMIT 2`).bind(member.household_id).all()
+        WHERE hm.household_id=?1 AND u.disabled_at IS NULL ORDER BY u.login_name LIMIT 2`).bind(member.household_id).all()
       const members=(result.results||[]).filter(x=>USER.test(String(x.id||'')))
         .map(x=>({id:x.id,label:String(x.label||'家庭成员').slice(0,60),self:x.id===actor}))
       if(!members.some(x=>x.self))return json({ok:false,error:'member_not_found'},403)

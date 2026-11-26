@@ -1,3 +1,5 @@
+> **2026-11-26 生产审查基线（只读核验）：** 唯一正式 Worker/D1；Preview 已退役，R2 保持私有。D1 69 条迁移（最新 0067），74 张表（含系统表），quick_check 正常，外键异常 0。Cron JST 06:00 每日处理，08:00–22:00 每两小时补发（每天9次）；GitHub 健康检查每天4次。家庭审批仅限家庭账本，真机验收仍见 Issue #4。不得重放历史迁移、启用 Observability 或创建 Preview。发布前临时快照核验不替代长期加密 D1+R2 备份。以下历史记录不作为当前配置依据。
+
 > **2026-11-12：HomeFlow Preview 已正式弃用。** Cloudflare `homeflow-preview` Worker 与同名 D1 已按用户要求退役，后续只部署 `homeflow` 生产 Worker 与同名生产 D1。开发验证使用本地测试、GitHub CI 和 Wrangler dry-run，**不得再执行 `wrangler deploy --env preview`、创建 Preview D1 或在生产库重放历史迁移**。以下较早的 Preview/Production 双环境流程仅是历史记录，均已失效。
 
 > **旅行积分规则（2026-11-08，0045 已在 Preview / Production D1 验证，Worker 部署待合并）**：旅行积分按实际完成事件冻结，每人每天10分，超过30天完成时二次确认，完成奖励按实际天数计算，不设120天上限；支出汇总可供共享旅行参与人查看，但家計簿明细仍仅管理员可操作。新 D1 迁移 0044 已按 Preview → Production 顺序执行且外键检查正常，目前两边均为 46/46，不得重放旧 SQL。当前自动化结果以 GitHub Actions 为准，双账号 iPhone 实机与 Push 锁屏效果仍待验收。\n\n> 2026-11-06 最新验收：PR #148 已通过 CI、Preview → Production 部署和双环境健康检查；D1 均记录 29 条迁移，必需索引一致。真实 iPhone/iPad 双账号、通知横幅和 ZIP 恢复仍需设备端验证，详见 Issue #4。\n\n## 年度积分规则（日本时间）
