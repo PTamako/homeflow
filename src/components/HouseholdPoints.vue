@@ -1091,12 +1091,17 @@ const dateText=(stamp:string)=>stamp?new Date(stamp).toLocaleDateString('zh-CN',
 .points-rule-popover p{margin:0;overflow-wrap:anywhere}
 .points-head small{font-size:12px;color:#52846c;font-weight:650;white-space:nowrap}
 .points-hint{margin:0;color:#75877a;font-size:12px;line-height:1.55}
-.points-my-card{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+/* Both cards use the same three rows; the 44px help target must not
+   shift the XP title, value or caption relative to the wallet card. */
+.points-my-card{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8px;row-gap:5px}
 .xp-label{position:relative;display:inline-flex;align-items:center;gap:6px;min-width:0}
-.points-my-card>div{display:grid;gap:5px;border-radius:12px;background:#f2f8f2;padding:11px;min-width:0}
+.points-my-card>div{display:grid;grid-template-rows:minmax(44px,auto) auto auto;gap:5px;align-items:center;border-radius:12px;background:#f2f8f2;padding:11px;min-width:0}
+@supports (grid-template-rows:subgrid){
+  .points-my-card>div{grid-row:span 3;grid-template-rows:subgrid}
+}
 .points-my-card small{color:#658775;font-size:11px;line-height:1.5}
-.points-my-card strong{font-size:22px;color:#377c59;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.points-my-card span{font-size:11px;color:#6e8676}
+.points-my-card strong{font-size:22px;line-height:1.2;color:#377c59;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.points-my-card span{font-size:11px;line-height:1.5;color:#6e8676}
 .own-level-line,.challenge-bar{height:6px;background:#e3eee4;border-radius:99px;overflow:hidden}
 .own-level-line span,.challenge-bar span{display:block;height:100%;background:#61ab7d;border-radius:99px}
 .points-members{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
