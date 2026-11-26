@@ -1091,11 +1091,14 @@ const dateText=(stamp:string)=>stamp?new Date(stamp).toLocaleDateString('zh-CN',
 .points-rule-popover p{margin:0;overflow-wrap:anywhere}
 .points-head small{font-size:12px;color:#52846c;font-weight:650;white-space:nowrap}
 .points-hint{margin:0;color:#75877a;font-size:12px;line-height:1.55}
-/* Both cards use the same three rows; the 44px help target must not
-   shift the XP title, value or caption relative to the wallet card. */
+/* Keep both title rows compact and aligned. The XP help button retains
+   a 44px hit area via an out-of-flow pseudo-element, not a tall grid row. */
 .points-my-card{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8px;row-gap:5px}
-.xp-label{position:relative;display:inline-flex;align-items:center;gap:6px;min-width:0}
-.points-my-card>div{display:grid;grid-template-rows:minmax(44px,auto) auto auto;gap:5px;align-items:center;border-radius:12px;background:#f2f8f2;padding:11px;min-width:0}
+.xp-label{position:relative;display:inline-flex;align-items:center;gap:4px;min-width:0}
+.xp-label>.points-rule-help{position:relative;flex:0 0 22px;width:22px;min-width:22px;max-width:22px;height:22px;min-height:22px;max-height:22px}
+.xp-label>.points-rule-help::before{content:"";position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%)}
+.points-my-card>div{display:grid;grid-template-rows:minmax(22px,auto) auto auto;gap:5px;align-items:center;border-radius:12px;background:#f2f8f2;padding:11px;min-width:0}
+.points-my-card>div>:first-child{min-height:22px;display:flex;align-items:center}
 @supports (grid-template-rows:subgrid){
   .points-my-card>div{grid-row:span 3;grid-template-rows:subgrid}
 }
