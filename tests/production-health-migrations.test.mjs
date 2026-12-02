@@ -53,11 +53,16 @@ test('0068 migration and its actual delivery schema are required by production h
   sqlite.exec('CREATE TABLE d1_migrations(name TEXT PRIMARY KEY)')
   for(const name of names)sqlite.prepare('INSERT INTO d1_migrations VALUES(?)').run(name)
   // A new binding handle forces a fresh preflight after each deliberate break.
+  let lastSql=''
   const env=()=>({APP_ENV:'production',DB:{prepare(sql){
+   lastSql=sql
    return{first:async()=>sqlite.prepare(sql).get()}
   }}})
   assert.equal(await verifiedDatabase(env(),{quick:true}),true)
   assert.equal(await verifiedDatabase(env()),true)
+  const schemaScans=sqlite.prepare('EXPLAIN QUERY PLAN '+lastSql).all()
+   .filter(row=>/\bSCAN sqlite_master\b/i.test(row.detail))
+  assert.equal(schemaScans.length,1,'deep health must scan schema objects once, not once per guard')
   sqlite.exec("DELETE FROM d1_migrations WHERE name='0068_credit_card_spending_alert_deliveries.sql'")
   assert.equal(await verifiedDatabase(env(),{quick:true}),false,'hot path must reject missing migration')
   assert.equal(await verifiedDatabase(env()),false,'health must reject missing migration')
@@ -68,6 +73,22 @@ test('0068 migration and its actual delivery schema are required by production h
   sqlite.exec('ROLLBACK TO delivery_schema')
   sqlite.exec('DROP TABLE credit_card_spending_alert_deliveries')
   assert.equal(await verifiedDatabase(env()),false,'a recorded migration is not enough without the table')
+  sqlite.exec('ROLLBACK TO delivery_schema')
+  assert.equal(await verifiedDatabase(env()),true)
+  for(const [type,name] of [
+   ['TRIGGER','points_task_completed'],
+   ['TRIGGER','trg_household_approval_owner_review'],
+   ['VIEW','dual_completion_splits'],
+   ['INDEX','idx_today_actions_original'],
+   ['TABLE','member_revisions']
+  ]){
+   sqlite.exec(`DROP ${type} ${name}`)
+   assert.equal(await verifiedDatabase(env()),false,`${name} must still fail closed`)
+   sqlite.exec('ROLLBACK TO delivery_schema')
+  }
+  sqlite.exec(`DROP VIEW monthly_achievement_eligible;
+   CREATE VIEW monthly_achievement_eligible AS SELECT 1 AS stale_definition`)
+  assert.equal(await verifiedDatabase(env()),false,'object names cannot substitute for validated view definitions')
   sqlite.exec('ROLLBACK TO delivery_schema')
   assert.equal(await verifiedDatabase(env()),true)
  }finally{sqlite.close()}
