@@ -20,7 +20,7 @@ test('upper threshold is independent and does not fire before its threshold',()=
  assert.equal(events[1].priority,'important')
 })
 test('invalid ranges and unsafe thresholds are ignored',()=>{
- assert.deepEqual(creditCardSpendingAlertEvents({...item,periodStart:'2027-10-10'},'2026-12-02','abcd'),[])
+ assert.deepEqual(creditCardSpendingAlertEvents({...item,periodStart:'2027-10-11'},'2026-12-02','abcd'),[])
  assert.deepEqual(creditCardSpendingAlertEvents({...item,lowerThresholdJpy:1.5},'2026-12-02','abcd'),[])
 })
 
