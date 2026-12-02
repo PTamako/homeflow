@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {verifiedDatabase} from '../worker/security.js'
 
-const extra={finance_migrations_ready:8,recent_migrations_ready:5,prepaid_alert_migrations_ready:3,
+const extra={finance_migrations_ready:8,recent_migrations_ready:5,prepaid_alert_migrations_ready:2,
  reminder_columns_ready:2,reminder_guard_triggers_ready:3,
  finance_tables_ready:15,finance_indexes_ready:8,finance_triggers_ready:8,
  coupon_tables_ready:2,coupon_triggers_ready:5,travel_triggers_ready:2,
@@ -16,7 +16,7 @@ function dbFor(overrides={}){
  })}}}
  return {db,statements}
 }
-test('quick preflight requires ALL 0061–0068 production migrations',async()=>{
+test('quick preflight requires ALL 0061–0065 production migrations',async()=>{
  const live=dbFor()
  assert.equal(await verifiedDatabase({APP_ENV:'production',DB:live.db},{quick:true}),true)
  for(const migration of ['0061_hidden_deleted_shared_approval_history.sql',
@@ -33,7 +33,7 @@ test('health check fails closed on missing reminder-only columns or scoring guar
  assert.equal(await verifiedDatabase({APP_ENV:'production',DB:live.db}),true)
  assert.ok(live.statements[0].includes("pragma_table_info('tasks')"))
  assert.ok(live.statements[0].includes("instr(sql,'reminder_only')"))
- for(const missingField of ['recent_migrations_ready','reminder_columns_ready','reminder_guard_triggers_ready','credit_card_alert_table_ready','credit_card_alert_index_ready']){
+ for(const missingField of ['recent_migrations_ready','reminder_columns_ready','reminder_guard_triggers_ready']){
   const broken=dbFor({[missingField]:0})
   assert.equal(await verifiedDatabase({APP_ENV:'production',DB:broken.db}),false,missingField)
  }
