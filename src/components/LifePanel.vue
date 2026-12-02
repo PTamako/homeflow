@@ -1055,7 +1055,7 @@ const expandedTripItem=ref('')
 const tripTab=ref<'overview'|'itinerary'|'prepare'|'finance'>('overview')
 const tripTabs=[{key:'overview',label:'总览'},{key:'itinerary',label:'行程'},{key:'prepare',label:'准备'},{key:'finance',label:'费用'}] as const
 watch(()=>tripDetail.value?.id,()=>{tripDay.value='';expandedTripItem.value='';tripTab.value='overview'})
-watch(tripTab,()=>{expandedTripItem.value='';reminderTarget.value=null;activeSwipeId.value=null})
+watch(tripTab,()=>{expandedTripItem.value='';reminderTarget.value=null;activeSwipeId.value=''})
 const tripBudget=computed(()=>tripDetail.value?.plan?.trip?.budget||{})
 const tripBudgetCategories=computed<Row[]>(()=>Array.isArray(tripBudget.value.categories)?tripBudget.value.categories.filter((x:Row)=>x&&typeof x.label==='string'&&Number.isSafeInteger(x.amount)&&x.amount>=0):[])
 const tripDailyMeals=computed<Row[]>(()=>Array.isArray(tripBudget.value.dailyMeals)?tripBudget.value.dailyMeals.filter((x:Row)=>x&&typeof x.date==='string'&&Number.isSafeInteger(x.amount)&&x.amount>=0):[])
