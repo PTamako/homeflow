@@ -29,7 +29,7 @@ export function creditCardSpendingAlertEvents(item,day,hash){
    alertOnceKey:'upper:'+hash+':'+item.periodStart+':'+item.version,
    dueOn:day,daysBefore:0,title:item.name+' · 消费达到上限',
    message:period+'，累计消费 '+money(item.amount)+'，已达到上限 '+money(item.upperThresholdJpy)+'，请留意后续支出。',
-   priority:'high'})
+   priority:'important'})
  }
  return result
 }
