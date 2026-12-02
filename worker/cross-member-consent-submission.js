@@ -2,7 +2,7 @@
 // Reuses the narrow, production-only read-proof key with a separate HMAC domain.
 // This creates NO approval, bank transfer or ledger entry; recipient and owner
 // must independently confirm from their own HomeFlow sessions.
-import {json,nowMs,constantEqualHex} from './security.js'
+import {readTextBody,json,nowMs,constantEqualHex} from './security.js'
 import {crossMemberTransferConsentsRoute} from './cross-member-transfer-consents.js'
 
 const hex64=/^[a-f0-9]{64}$/i,id32=/^[a-f0-9]{32}$/i
@@ -35,8 +35,8 @@ export async function crossMemberConsentSubmissionRoute(request,e){
   return reject('invalid_signature')
  let body,raw
  try{
-  raw=await request.text()
-  if(raw.length>1150)return reject('invalid_body',400)
+  raw=await readTextBody(request,1150*3)
+  if(raw===null||raw.length>1150)return reject('invalid_body',400)
   body=JSON.parse(raw)
  }catch{return reject('invalid_body',400)}
  if(!exact(body,fields)||!id32.test(body.resource_id)||

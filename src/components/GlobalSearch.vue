@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionFetch as fetch} from '../session-fetch.mjs'
 import {ref} from 'vue'
 import EditBottomSheet from './EditBottomSheet.vue'
 type Result={id:string;kind:string;title:string;event_date:string}

@@ -52,8 +52,11 @@ export const json = (body, status = 200, extra = {}) => new Response(JSON.string
 export function rejectMethod(request) {
   return json({error:'method_not_allowed'},405,{allow:'GET, POST, PATCH, DELETE'})
 }
-export async function readBody(request) {
-  const maxBytes=16000
+// Count the actual streamed bytes before decoding JSON, OAuth forms or the
+// exact text used by a service-to-service HMAC. Content-Length is only a hint.
+// Callers with an existing UTF-16 character cap use at most three bytes per
+// code unit, then retain their character check to preserve valid Unicode input.
+export async function readTextBody(request,maxBytes=16000) {
   const declared=request.headers.get('content-length')
   if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>maxBytes))return null
   if(!request.body)return null
@@ -76,10 +79,17 @@ export async function readBody(request) {
     const bytes=new Uint8Array(size)
     let offset=0
     for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}
-    const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))
-    return value&&typeof value==='object'&&!Array.isArray(value)?value:null
+    return new TextDecoder('utf-8',{fatal:true}).decode(bytes)
   }catch{return null}
   finally{reader.releaseLock()}
+}
+export async function readBody(request) {
+  const text=await readTextBody(request,16000)
+  if(text===null)return null
+  try{
+    const value=JSON.parse(text)
+    return value&&typeof value==='object'&&!Array.isArray(value)?value:null
+  }catch{return null}
 }
 export function sameOrigin(request) {
   const origin = request.headers.get('origin')
@@ -127,9 +137,10 @@ export async function verifiedDatabase(env,{quick=false}={}) {
           WHERE name='0052_achievement_thresholds.sql') AS baseline_ready,
         (SELECT COUNT(*) FROM d1_migrations WHERE name IN ('0053_oauth_code_exchange.sql','0054_household_approval_core.sql','0055_household_approval_execution_lease.sql','0056_document_task_apply.sql','0057_household_batch_reviews.sql','0058_cross_member_transfer_consents.sql','0059_recurring_financial_authorizations.sql','0060_recurring_execution_receipts.sql')) AS finance_migrations_ready,
         (SELECT COUNT(*) FROM d1_migrations WHERE name IN ('0061_hidden_deleted_shared_approval_history.sql','0062_dismissed_applied_approval_history.sql','0063_expand_applied_ledger_approval_dismissal.sql','0064_reminder_only_no_points.sql','0065_extend_active_sessions_to_30_days.sql')) AS recent_migrations_ready,
-      (SELECT COUNT(*) FROM d1_migrations WHERE name IN ('0066_prepaid_owner_alert_observations.sql','0067_prepaid_upper_alert_observations.sql')) AS prepaid_alert_migrations_ready
+      (SELECT COUNT(*) FROM d1_migrations WHERE name IN ('0066_prepaid_owner_alert_observations.sql','0067_prepaid_upper_alert_observations.sql')) AS prepaid_alert_migrations_ready,
+        EXISTS(SELECT 1 FROM d1_migrations WHERE name='0068_credit_card_spending_alert_deliveries.sql') AS credit_card_alert_migration_ready
         FROM environment_identity WHERE key='current' LIMIT 1`).first()
-      const valid=identity?.database_name===expected && Number(identity.baseline_ready)===1 && Number(identity.finance_migrations_ready)===8 && Number(identity.recent_migrations_ready)===5 && Number(identity.prepaid_alert_migrations_ready)===2
+      const valid=identity?.database_name===expected && Number(identity.baseline_ready)===1 && Number(identity.finance_migrations_ready)===8 && Number(identity.recent_migrations_ready)===5 && Number(identity.prepaid_alert_migrations_ready)===2 && Number(identity.credit_card_alert_migration_ready)===1
       if(valid)dbIdentityCache.set(env.DB,{name:expected,expiresAt:now+DB_IDENTITY_TTL_MS,deep:false})
       else dbIdentityCache.delete(env.DB)
       return valid
@@ -138,6 +149,10 @@ export async function verifiedDatabase(env,{quick=false}={}) {
       (SELECT COUNT(*) FROM d1_migrations WHERE name IN ('0053_oauth_code_exchange.sql','0054_household_approval_core.sql','0055_household_approval_execution_lease.sql','0056_document_task_apply.sql','0057_household_batch_reviews.sql','0058_cross_member_transfer_consents.sql','0059_recurring_financial_authorizations.sql','0060_recurring_execution_receipts.sql')) AS finance_migrations_ready,
       (SELECT COUNT(*) FROM d1_migrations WHERE name IN ('0061_hidden_deleted_shared_approval_history.sql','0062_dismissed_applied_approval_history.sql','0063_expand_applied_ledger_approval_dismissal.sql','0064_reminder_only_no_points.sql','0065_extend_active_sessions_to_30_days.sql')) AS recent_migrations_ready,
       (SELECT COUNT(*) FROM d1_migrations WHERE name IN ('0066_prepaid_owner_alert_observations.sql','0067_prepaid_upper_alert_observations.sql')) AS prepaid_alert_migrations_ready,
+      EXISTS(SELECT 1 FROM d1_migrations WHERE name='0068_credit_card_spending_alert_deliveries.sql') AS credit_card_alert_migration_ready,
+      (SELECT COUNT(*) FROM pragma_table_info('credit_card_spending_alert_deliveries')
+        WHERE name IN ('household_id','recipient_user_id','alert_key','triggered_on','period_end','inbox_registered','notified_at')) AS credit_card_alert_columns_ready,
+      (SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_credit_card_alert_deliveries_owner') AS credit_card_alert_index_ready,
       (SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name='reminder_only') +
       (SELECT COUNT(*) FROM pragma_table_info('routines') WHERE name='reminder_only') AS reminder_columns_ready,
       (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'
@@ -215,6 +230,8 @@ export async function verifiedDatabase(env,{quick=false}={}) {
     const valid=identity?.database_name===expected &&
       Number(identity.finance_migrations_ready)===8 &&
       Number(identity.recent_migrations_ready)===5 && Number(identity.prepaid_alert_migrations_ready)===2 &&
+      Number(identity.credit_card_alert_migration_ready)===1 && Number(identity.credit_card_alert_columns_ready)===7 &&
+      Number(identity.credit_card_alert_index_ready)===1 &&
       Number(identity.reminder_columns_ready)===2 &&
       Number(identity.reminder_guard_triggers_ready)===3 &&
       Number(identity.finance_tables_ready)===15 &&

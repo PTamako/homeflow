@@ -2,7 +2,7 @@
 // household financial intent. Only the target Kakeibo Worker may write entries.
 // Remote success is the sole basis for 'applied'; timeout is retryable and
 // retries reuse the SAME immutable approval ID, never a new debit.
-import {json,nowMs,randomToken,sha256,sameOrigin} from './security.js'
+import {json,nowMs,randomToken,sha256,sameOrigin,readTextBody} from './security.js'
 import {ledgerOnly,ownerReviewAllowed} from './approval-scope.js'
 import {runDocumentTaskExecution,reconcileDocumentTaskReceipt} from './document-task-orchestrator.js'
 
@@ -121,7 +121,7 @@ export async function approvalExecutionRoute(request,env,path,session){
  if(!session?.household_id||!session?.user_id||session.role!=='owner')
   return failure('owner_required',403)
  let body
- try{const raw=await request.text();body=raw.length<20?JSON.parse(raw):null}
+ try{const raw=await readTextBody(request,19*3);body=raw!==null&&raw.length<20?JSON.parse(raw):null}
  catch{return failure('invalid_body',400)}
  if(!body||typeof body!=='object'||Array.isArray(body)||
   Object.keys(body).length!==0)return failure('invalid_body',400)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionFetch as fetch} from '../session-fetch.mjs'
 import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue'
 import AppIcon from './AppIcon.vue'
 import EditBottomSheet from './EditBottomSheet.vue'

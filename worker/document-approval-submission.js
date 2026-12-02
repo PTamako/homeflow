@@ -3,7 +3,7 @@
 // NEVER accept browser cookies/origins, raw document content or remote URL.
 // No target executor is wired for document.sync.* at this stage.
 import {approvalRoute} from './approvals.js'
-import {json,constantEqualHex,nowMs} from './security.js'
+import {readTextBody,json,constantEqualHex,nowMs} from './security.js'
 const encoder=new TextEncoder()
 const hash=/^[a-f0-9]{64}$/
 const candidateId=/^[a-f0-9]{32}$/
@@ -41,8 +41,8 @@ export async function documentApprovalSubmissionRoute(request,env){
   !hash.test(signature))return fail('unauthorized',403)
  let raw,body
  try{
-  raw=await request.text()
-  if(raw.length>1000)throw Error('too large')
+  raw=await readTextBody(request,1000*3)
+  if(raw===null||raw.length>1000)throw Error('too large')
   body=JSON.parse(raw)
  }catch{return fail('invalid_body',400)}
  if(!constantEqualHex(await mac(env.DOCUMENT_APPROVAL_SUBMISSION_SECRET,stamp,raw),signature))

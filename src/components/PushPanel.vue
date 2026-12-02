@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionFetch as fetch} from '../session-fetch.mjs'
 import {computed,onMounted,ref,watch} from 'vue'
 import PageToast from './PageToast.vue'
 import EditBottomSheet from './EditBottomSheet.vue'

@@ -1,6 +1,6 @@
 // Stage D: read-only, signed status verification for document assistant.
 // This is NOT an approval execution proof and grants no target write authority.
-import {json,constantEqualHex,nowMs} from './security.js'
+import {readTextBody,json,constantEqualHex,nowMs} from './security.js'
 
 const enc=new TextEncoder()
 const hex64=/^[a-f0-9]{64}$/
@@ -41,8 +41,8 @@ export async function documentApprovalStatusRoute(request,env){
   !hex64.test(signature))return deny('unauthorized')
  let raw,body
  try{
-  raw=await request.text()
-  if(raw.length>1100)throw Error('too_long')
+  raw=await readTextBody(request,1100*3)
+  if(raw===null||raw.length>1100)throw Error('too_long')
   body=JSON.parse(raw)
  }catch{return deny('invalid_body',400)}
  if(!constantEqualHex(await mac(env.DOCUMENT_APPROVAL_SUBMISSION_SECRET,stamp,raw),signature))

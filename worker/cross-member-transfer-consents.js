@@ -1,7 +1,7 @@
 // DRAFT P0-4C: two independent household identities explicitly consent to an
 // opaque future Kakeibo transfer, then HomeFlow owner separately authorizes.
 // This is NOT a ledger executor / proof endpoint. Nothing here moves money.
-import {json,nowMs,sameOrigin,sha256} from './security.js';
+import {json,nowMs,sameOrigin,sha256,readTextBody} from './security.js';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const hex32=/^[a-f0-9]{32}$/;
@@ -16,8 +16,8 @@ async function parse(request){
  if(request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()!=='application/json')
   return null;
  try{
-  const raw=await request.text();
-  if(raw.length>1350)return null;
+  const raw=await readTextBody(request,1350*3);
+  if(raw===null||raw.length>1350)return null;
   const body=JSON.parse(raw);
   return body&&typeof body==='object'&&!Array.isArray(body)?body:null;
  }catch{return null;}

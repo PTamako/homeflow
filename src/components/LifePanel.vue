@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionFetch as fetch} from '../session-fetch.mjs'
 import DateField from './DateField.vue'
 import {computed,ref,watch,nextTick,onBeforeUnmount,onMounted} from 'vue'
 import {listLocalPhotos,deleteLocalPhoto,downloadLocalPhoto,compressPhoto} from '../local-media'

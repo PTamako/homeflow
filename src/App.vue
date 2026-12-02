@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionFetch as fetch,setSessionActor,SESSION_CHANGED_EVENT} from './session-fetch.mjs'
 import DateField from './components/DateField.vue'
 import {computed,onMounted,onBeforeUnmount,nextTick,ref,watch} from 'vue'
 import {listPending,syncPending,removePending,type PendingTaskOp} from './offline-tasks'
@@ -45,6 +46,8 @@ function memberName(id:string|null|undefined){
 // Distinguish session loading from signed-out state.
 const {request:confirmRequest,confirmAction,accept:acceptConfirm,cancel:cancelConfirm}=useConfirmAction()
 const authReady=ref(false)
+const sessionNoticeKey='homeflow-session-changed-notice'
+let sessionReloading=false
 // An external PWA may arrive here with an OAuth intent before HomeFlow login.
 // Leave the ordinary HomeFlow sign-in form available when no session exists.
 const oauthLanding=window.location.pathname==='/authorize'
@@ -343,10 +346,15 @@ function recurringLabel(r:Routine){
 }
 // Family profiles have no deadline; show the next birthday/adoption anniversary first.
 function upcomingProfileDay(value:string|null|undefined){
-  if(!value||!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return '9999-12-31'
-  const now=tokyoToday(),monthDay=value.slice(5)
+  if(!value||!/^\d{4}-\d{2}-\d{2}$/.test(value))return '9999-12-31'
+  // Read the reactive JST day so an open Family tab reorders at midnight.
+  const now=currentJstDay.value,monthDay=value.slice(5)
   for(const y of [Number(now.slice(0,4)),Number(now.slice(0,4))+1]){
-    const date=new Date(Date.UTC(y,Number(monthDay.slice(0,2))-1,Number(monthDay.slice(3))))
+    const month=Number(monthDay.slice(0,2)),day=Number(monthDay.slice(3))
+    if(month<1||month>12||day<1||day>31)return '9999-12-31'
+    // Match yearly reminders: February 29 falls on February 28 in common years.
+    const last=new Date(Date.UTC(y,month,0)).getUTCDate()
+    const date=new Date(Date.UTC(y,month-1,Math.min(day,last)))
       .toISOString().slice(0,10)
     if(date>=now)return date
   }
@@ -425,21 +433,30 @@ async function api(path:string,method='GET',payload?:unknown):Promise<Data>{
   const response=await fetch('/api'+path,{method,credentials:'same-origin',cache:'no-store',
     ...(payload===undefined?{}:{headers:{'content-type':'application/json'},body:JSON.stringify(payload)})})
   let data:Data
-  try{data=await response.json() as Data}catch{throw Error('服务器响应异常')}
+  try{data=await response.json() as Data}catch(e){
+    if((e as {code?:string})?.code==='session_actor_changed')throw e
+    throw Error('服务器响应异常')
+  }
   if(!response.ok)throw Error(errText(data.error||String(response.status)))
   return data
 }
 async function refresh(){
+  if(sessionReloading)return
   authFailure.value=''
   try{
-    user.value=(await api('/auth/me')).user||null
+    const nextUser=(await api('/auth/me')).user||null
+    if(user.value&&user.value.id!==nextUser?.id){onSessionChanged();return}
+    if(!setSessionActor(nextUser?.id||null))return
+    user.value=nextUser
   }catch(e){
+    if(sessionReloading||(e as {code?:string})?.code==='session_actor_changed')return
     // Only an actual 401 means signed out. Network or database errors must
     // never show a misleading login form or clear the existing session state.
     if((e as Error).message!=='请登录'){
       authFailure.value=(e as Error).message
       return
     }
+    setSessionActor(null)
     user.value=null;pendingTasks.value=[]
   }
   if(user.value){
@@ -468,7 +485,26 @@ async function retryAuth(){
   try{
     await refresh()
     if(!oauthLanding&&user.value&&!consumeTaskLink()&&tab.value==='today')await reloadToday()
-  }finally{authReady.value=true}
+  }finally{authReady.value=!sessionReloading}
+}
+function onSessionChanged(){
+  if(sessionReloading)return
+  sessionReloading=true
+  authReady.value=false
+  clearPhotoCache()
+  resetPhotoPickerGuard()
+  clearToast()
+  void setUnreadNotificationCount(0)
+  todayPageGeneration++
+  user.value=null;profiles.value=[];members.value=[];todayRows.value=[];pendingTasks.value=[]
+  todayNextCursor.value=null;todayEntryKeys.value=[]
+  syncRevision.value=null;syncPersonalRevision.value=null;lastTodayPageRevision.value=null
+  // Keep the fetch guard locked until a fresh page authenticates. Reloading
+  // also destroys stale editors, private previews and pending component state.
+  try{sessionStorage.setItem(sessionNoticeKey,'1')}catch{}
+  const target=new URL(window.location.href)
+  target.searchParams.set('_hf_session',String(Date.now()))
+  window.location.replace(target.pathname+target.search+target.hash)
 }
 async function submitAuth(){
   error.value='';loading.value=true
@@ -506,7 +542,6 @@ async function submitAuth(){
 async function logout(){
   clearPhotoCache()
   resetPhotoPickerGuard()
-  void setUnreadNotificationCount(0)
   // A browser push endpoint must not keep receiving the old user's private notifications.
   try{
     const registration=await navigator.serviceWorker?.getRegistration()
@@ -516,7 +551,19 @@ async function logout(){
       await sub.unsubscribe()
     }
   }catch{}
-  try{await api('/auth/logout','POST',{})}catch{}
+  try{await api('/auth/logout','POST',{})}
+  catch{
+    // A network/server failure is not confirmation that the cookie was erased.
+    // Keep the current screen and let the user explicitly retry the logout.
+    // Recheck device Push because unsubscribing may already have succeeded.
+    manageRevisionCounter.value++
+    error.value='退出结果尚未确认，请检查网络后重试。'
+    notify(error.value,'warning')
+    return
+  }
+  error.value=''
+  setSessionActor(null)
+  void setUnreadNotificationCount(0)
   clearToast()
   user.value=null;profiles.value=[];members.value=[];todayRows.value=[];todayNextCursor.value=null;todayEntryKeys.value=[];syncRevision.value=null;syncPersonalRevision.value=null;manageRevisionCounter.value=0;lastTodayPageRevision.value=null;todayPageGeneration++;pendingTasks.value=[];await refresh()
 }
@@ -772,10 +819,18 @@ watch(tab,value=>{
   }
 })
 onMounted(async()=>{
+  window.addEventListener(SESSION_CHANGED_EVENT,onSessionChanged)
   try{
     await refresh()
     if(!oauthLanding&&user.value&&!consumeTaskLink()&&tab.value==='today')await reloadToday()
-  }finally{authReady.value=true}
+  }finally{authReady.value=!sessionReloading}
+  if(sessionReloading)return
+  try{
+    if(sessionStorage.getItem(sessionNoticeKey)==='1'){
+      sessionStorage.removeItem(sessionNoticeKey)
+      notify('登录状态已变更，页面已重新载入。','warning')
+    }
+  }catch{}
   // Authorization should not start HomeFlow task sync, Push or 25-second D1 polls.
   if(oauthLanding)return
   hadServiceWorkerController=!!navigator.serviceWorker?.controller
@@ -793,6 +848,7 @@ onMounted(async()=>{
   window.addEventListener('focus',onForeground)
 })
 onBeforeUnmount(()=>{
+  window.removeEventListener(SESSION_CHANGED_EVENT,onSessionChanged)
   navigator.serviceWorker?.removeEventListener('controllerchange',onServiceWorkerChanged)
   navigator.serviceWorker?.removeEventListener('message',onPushMessage)
   window.removeEventListener('homeflow-badge-refresh',refreshNotificationCount)

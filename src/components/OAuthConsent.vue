@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionFetch as fetch} from '../session-fetch.mjs'
 import {computed,onMounted,ref} from 'vue'
 
 // Authorization is shown only after HomeFlow has authenticated the user.

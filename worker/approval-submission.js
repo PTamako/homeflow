@@ -4,7 +4,7 @@
 // NO target payload, bank data or monetary amount are sent or retained.
 // This does NOT approve, execute or mutate a financial entry.
 import {approvalRoute} from './approvals.js'
-import {json,constantEqualHex,nowMs} from './security.js'
+import {readTextBody,json,constantEqualHex,nowMs} from './security.js'
 const enc=new TextEncoder()
 const hash=/^[a-f0-9]{64}$/
 const shortId=/^[a-f0-9]{32}$/
@@ -38,8 +38,8 @@ export async function approvalSubmissionRoute(request,env){
   return reject('unauthorized',403)
  let raw,body
  try{
-  raw=await request.text()
-  if(raw.length>1024)throw Error('invalid_length')
+  raw=await readTextBody(request,1024*3)
+  if(raw===null||raw.length>1024)throw Error('invalid_length')
   body=JSON.parse(raw)
  }catch{return reject('invalid_body',400)}
  const computed=await expectedMac(env.APPROVAL_VERIFICATION_SECRET,client,stamp,raw)

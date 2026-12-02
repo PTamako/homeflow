@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionFetch as fetch} from '../session-fetch.mjs'
 import {ref} from 'vue'
 import PageToast from './PageToast.vue'
 import StatusBadge from './StatusBadge.vue'

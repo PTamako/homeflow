@@ -1,4 +1,4 @@
-import {iso,json,readBody,sha256,shortText,validDate} from './security.js'
+import {iso,json,readBody,readTextBody,sha256,shortText,validDate} from './security.js'
 import {listFilters,monthWindow} from './list-pagination.js'
 import {householdWalletSql} from './points-wallet.js'
 const idOk=x=>typeof x==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,99}$/.test(x)
@@ -169,8 +169,9 @@ export async function tripsRoute(request,db,path,session){
   if(path==='/api/trips/import'&&request.method==='POST'){
     const len=Number(request.headers.get('content-length')||0)
     if(len>300000)return json({error:'import_too_large'},413)
-    const source=await request.text()
-    if(source.length>300000)return json({error:'import_too_large'},413)
+    if(!request.body)return json({error:'invalid_json'},400)
+    const source=await readTextBody(request,300000)
+    if(source===null)return json({error:'import_too_large'},413)
     let body
     try{body=JSON.parse(source)}catch{return json({error:'invalid_json'},400)}
     const payload=body?.payload

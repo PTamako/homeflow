@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {DatabaseSync} from 'node:sqlite'
 import {verifiedDatabase} from '../worker/security.js'
 
-const extra={finance_migrations_ready:8,recent_migrations_ready:5,prepaid_alert_migrations_ready:2,
+const extra={finance_migrations_ready:8,recent_migrations_ready:5,prepaid_alert_migrations_ready:2,credit_card_alert_migration_ready:1,credit_card_alert_columns_ready:7,credit_card_alert_index_ready:1,
  reminder_columns_ready:2,reminder_guard_triggers_ready:3,
  finance_tables_ready:15,finance_indexes_ready:8,finance_triggers_ready:8,
  coupon_tables_ready:2,coupon_triggers_ready:5,travel_triggers_ready:2,
@@ -37,4 +39,36 @@ test('health check fails closed on missing reminder-only columns or scoring guar
   const broken=dbFor({[missingField]:0})
   assert.equal(await verifiedDatabase({APP_ENV:'production',DB:broken.db}),false,missingField)
  }
+})
+
+test('0068 migration and its actual delivery schema are required by production health',async()=>{
+ const sqlite=new DatabaseSync(':memory:')
+ try{
+  const manifest=readFileSync(new URL('../scripts/check_migrations.py',import.meta.url),'utf8')
+  const block=manifest.split('MIGRATIONS=[')[1].split(']')[0]
+  const names=[...block.matchAll(/"(\d{4}_[^"]+\.sql)"/g)].map(x=>x[1])
+  for(const name of names)
+   sqlite.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'))
+  sqlite.exec("INSERT INTO environment_identity(key,database_name) VALUES('current','homeflow')")
+  sqlite.exec('CREATE TABLE d1_migrations(name TEXT PRIMARY KEY)')
+  for(const name of names)sqlite.prepare('INSERT INTO d1_migrations VALUES(?)').run(name)
+  // A new binding handle forces a fresh preflight after each deliberate break.
+  const env=()=>({APP_ENV:'production',DB:{prepare(sql){
+   return{first:async()=>sqlite.prepare(sql).get()}
+  }}})
+  assert.equal(await verifiedDatabase(env(),{quick:true}),true)
+  assert.equal(await verifiedDatabase(env()),true)
+  sqlite.exec("DELETE FROM d1_migrations WHERE name='0068_credit_card_spending_alert_deliveries.sql'")
+  assert.equal(await verifiedDatabase(env(),{quick:true}),false,'hot path must reject missing migration')
+  assert.equal(await verifiedDatabase(env()),false,'health must reject missing migration')
+  sqlite.exec("INSERT INTO d1_migrations VALUES('0068_credit_card_spending_alert_deliveries.sql')")
+  sqlite.exec('SAVEPOINT delivery_schema')
+  sqlite.exec('DROP INDEX idx_credit_card_alert_deliveries_owner')
+  assert.equal(await verifiedDatabase(env()),false,'a recorded migration is not enough without the index')
+  sqlite.exec('ROLLBACK TO delivery_schema')
+  sqlite.exec('DROP TABLE credit_card_spending_alert_deliveries')
+  assert.equal(await verifiedDatabase(env()),false,'a recorded migration is not enough without the table')
+  sqlite.exec('ROLLBACK TO delivery_schema')
+  assert.equal(await verifiedDatabase(env()),true)
+ }finally{sqlite.close()}
 })

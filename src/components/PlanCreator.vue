@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionFetch as fetch} from '../session-fetch.mjs'
 import DateField from './DateField.vue'
 import MoneyInput from './MoneyInput.vue'
 import OneTimeTaskFields from './OneTimeTaskFields.vue'
