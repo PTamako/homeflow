@@ -15,8 +15,9 @@ function setup(){
  const sqlite=new DatabaseSync(':memory:')
  sqlite.exec(`CREATE TABLE notification_inbox (
   id TEXT PRIMARY KEY, household_id TEXT NOT NULL, recipient_user_id TEXT NOT NULL,
-  local_day TEXT NOT NULL, read_at TEXT)`)
- const put=sqlite.prepare('INSERT INTO notification_inbox VALUES (?,?,?,?,?)')
+  local_day TEXT NOT NULL, read_at TEXT, kind TEXT NOT NULL DEFAULT 'task',dedupe_key TEXT)`)
+ const put=sqlite.prepare(`INSERT INTO notification_inbox
+  (id,household_id,recipient_user_id,local_day,read_at) VALUES (?,?,?,?,?)`)
  for(let n=1;n<=8;n++)put.run(id(n),family,uid,day,null)
  put.run(id(9),family,uid,day,'2026-11-08 01:23:45')
  put.run(id(10),family,'recipient-b',day,null)

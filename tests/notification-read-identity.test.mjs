@@ -14,7 +14,7 @@ function setup(){
  sqlite.exec(`CREATE TABLE notification_inbox (
    id TEXT PRIMARY KEY, household_id TEXT NOT NULL,
    recipient_user_id TEXT NOT NULL, local_day TEXT NOT NULL,
-   read_at TEXT, last_completion_key TEXT)`)
+   read_at TEXT, last_completion_key TEXT,kind TEXT NOT NULL DEFAULT 'task',dedupe_key TEXT)`)
  const insert=sqlite.prepare(`INSERT INTO notification_inbox
    (id,household_id,recipient_user_id,local_day,read_at,last_completion_key)
    VALUES (?,?,?,?,?,?)`)
