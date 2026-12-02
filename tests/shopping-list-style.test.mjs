@@ -6,8 +6,8 @@ const source=readFileSync(new URL('../src/components/LifePanel.vue', import.meta
 
 test('shopping actions share their item separator without a dashed divider',()=>{
   assert.match(source, /class="shopping-plan-entry"/)
-  assert.match(source, /class="routine-inline-actions shopping-inline-actions"/)
+  assert.match(source, /:extra-actions="shoppingSwipeActions\(s\)"/)
+  assert.doesNotMatch(source, /shopping-more-trigger|shopping-inline-actions/)
   assert.match(source, /\.shopping-plan-entry\{[^}]*border-bottom:1px solid/)
   assert.match(source, /\.shopping-plan-entry \.shopping-line\{border-bottom:0\}/)
-  assert.match(source, /\.shopping-plan-entry \.shopping-inline-actions\{border-top:0[^}]*\}/)
 })

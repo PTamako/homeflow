@@ -17,11 +17,11 @@ test('shopping ledger icon is placed before status on the first row',()=>{
   assert.match(title, /:aria-label="\(s.ledger_entry_id\?'查看关联账单：':'关联账单：'\)\+s.title"/)
 })
 
-test('More stays on second row and handler occupies third row without duplicate ledger action',()=>{
+test('Shopping metadata and handler rows contain no ellipsis or duplicate ledger action',()=>{
   const creator=section.slice(section.indexOf('<div class="shopping-meta-row">'),
     section.indexOf('<div class="shopping-handler-row">'))
-  assert.match(creator, /class="routine-more-trigger shopping-more-trigger"/)
-  assert.match(creator, /@click.stop="toggleTaskMenu\('shopping:'\+s.id\)"/)
+  assert.doesNotMatch(creator,/shopping-more-trigger|name="ellipsis"/)
+  assert.match(section,/:extra-actions="shoppingSwipeActions\(s\)"/)
   const handler=section.slice(section.indexOf('<div class="shopping-handler-row">'),
     section.indexOf('<small v-if="s.ledger_entry_id&&!s.completed_at">'))
   assert.match(handler, /class="shopping-assignees"/)
@@ -29,14 +29,10 @@ test('More stays on second row and handler occupies third row without duplicate 
   assert.match(handler, /@click="confirmShopping\(s\)"/)
 })
 
-test('compact icon retains at least 44px virtual touch area with status separating it from More',()=>{
+test('compact ledger icon retains at least 44px virtual touch area',()=>{
   const width=Number(life.match(/\.shopping-heading-end \.shopping-ledger-icon\{[^}]*width:(\d+)px/)?.[1])
   const expand=Number(life.match(/\.shopping-heading-end \.shopping-ledger-icon::before\{[^}]*inset:-(\d+)px/)?.[1])
   assert.ok(width+2*expand>=44)
   assert.match(life,/\.shopping-heading-end\{[^}]*gap:9px/)
   assert.match(life,/\.shopping-heading-end :deep\(\.hf-status\)\{[^}]*flex:none/)
-  assert.match(life,/\.shopping-meta-row \.shopping-more-trigger::before\{[^}]*inset:-10px/)
-  const moreWidth=Number(life.match(/\.shopping-meta-row \.shopping-more-trigger\{[^}]*width:(\d+)px/)?.[1])
-  const moreExpand=Number(life.match(/\.shopping-meta-row \.shopping-more-trigger::before\{[^}]*inset:-(\d+)px/)?.[1])
-  assert.ok(moreWidth+2*moreExpand>=44)
 })

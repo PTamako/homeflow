@@ -15,7 +15,7 @@ test('one-time gesture tutorial is scoped across the entire app and persists aft
  assert.match(swipe,/swipeHelpLearned/)
  assert.match(swipe,/claimSwipeHelp\(key\.value\)/)
  assert.match(swipe,/releaseSwipeHelp\(key\.value\)/)
- assert.match(swipe,/acknowledgeSwipeHelp\(\) \/\/ A real first swipe/)
+ assert.match(swipe,/if\(dx<0\)\{open\(\);acknowledgeSwipeHelp\(\)\}/)
  assert.match(swipe,/向左滑动明细，可以编辑或删除/)
  assert.match(swipe,/@click\.stop="dismissHint"/)
  assert.match(swipe,/v-if="showHint"/)
@@ -25,9 +25,7 @@ test('no permanent blue/red stripes, but hidden swipe actions retain their origi
  assert.doesNotMatch(swipe,/swipe-stripes|stripe-edit|stripe-delete/)
  assert.match(swipe,/\.swipe-actions \.edit\{background:#35699d\}/)
  assert.match(swipe,/\.swipe-actions \.delete\{background:#aa3953\}/)
- assert.match(swipe,/showTriggerUi=computed\(\(\)=>props\.showTrigger\)/)
- assert.match(swipe,/paddingRight:showTriggerUi\?'44px':'0px'/)
- assert.match(swipe,/class="swipe-chevron"/)
+ assert.doesNotMatch(swipe,/swipe-trigger|swipe-chevron|showTrigger|paddingRight:/)
  assert.match(swipe,/role="group"/)
  assert.match(swipe,/@keydown\.enter\.self="activateRow"/)
  assert.match(swipe,/@keydown\.esc="closeFromKeyboard"/)
@@ -36,20 +34,16 @@ test('no permanent blue/red stripes, but hidden swipe actions retain their origi
  assert.match(swipe,/\.swipe-actions\{[\s\S]*?visibility:hidden/)
 })
 
-test('wishlist and trip rows expose only real contextual extras in More, not duplicate swipe actions',()=>{
- for(const [kind,group] of [['wish','wish'],['trip','trip']]){
-  assert.ok(life.includes("expandedTaskMenu==='"+kind+":'"),kind)
-  assert.ok(life.includes("toggleTaskMenu('"+kind+":'"),kind)
-  assert.ok(life.includes("'"+kind+"-actions-'"),kind)
+test('wishlist and trip contextual actions use the same swipe rail',()=>{
+ for(const [kind,row] of [['wish','w'],['trip','t']]){
+  assert.ok(life.includes(':extra-actions="'+kind+'SwipeActions('+row+')"'),kind)
+  assert.ok(life.includes("@action=\"handleDetailSwipe('"+kind+"',"+row+",$event)\""),kind)
  }
- const wishMenu=life.slice(life.indexOf('class="routine-inline-actions plan-action-strip"'),life.indexOf('<form v-if="planMemoryDraft?.kind===\'wish\''))
- const tripMenu=life.slice(life.indexOf(':id="\'trip-actions-\'+t.id"'),life.indexOf('<form v-if="planMemoryDraft?.kind===\'trip\''))
- assert.match(wishMenu,/查看关联储值/)
- assert.match(wishMenu,/记录心愿回忆/)
- assert.match(tripMenu,/费用与调整额/)
- assert.match(tripMenu,/记录旅行回忆/)
- for(const menu of [wishMenu,tripMenu])assert.doesNotMatch(menu,/>编辑<\/button>|>删除<\/button>/)
+ assert.match(life,/key:'goal',label:'关联储值'/)
+ assert.match(life,/key:'memory',label:'记录回忆'/)
+ assert.match(life,/startPlanMemory\(kind,row\)/)
  assert.match(life,/activeSwipeId\.value=''/)
+ assert.doesNotMatch(life,/expandedTaskMenu|toggleTaskMenu|routine-more-trigger|name="ellipsis"/)
 })
 
 test('linked wish is shown on the individual savings amount line and navigates by its own id',()=>{

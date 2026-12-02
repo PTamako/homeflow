@@ -22,10 +22,10 @@ test('Plan navigation keeps inline year and month filters in a compact panel',()
     'Plan recap should follow the list, not push plan rows below the fold')
 })
 
-test('Swipe actions remain accessible through a neutral icon instead of colored rails',()=>{
-  assert.match(swipe,/\.swipe-trigger\{[^}]*top:8px/)
-  assert.match(swipe,/\.swipe-chevron\{display:grid/)
-  assert.doesNotMatch(swipe,/swipe-stripes|stripe-edit|stripe-delete/)
+test('Swipe actions slide horizontally without a permanent icon',()=>{
+  assert.doesNotMatch(swipe,/swipe-stripes|stripe-edit|stripe-delete|swipe-trigger|swipe-chevron|transform:none!important/)
+  assert.match(swipe,/translateX/)
+  assert.match(swipe,/touch-action:pan-y/)
   assert.match(swipe,/<button v-if="allowEdit" ref="firstAction" type="button" class="edit"/)
   assert.match(swipe,/<button v-if="allowDelete" ref="deleteAction" type="button" class="delete"/)
 })

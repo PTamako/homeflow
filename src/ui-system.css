@@ -49,9 +49,6 @@ body{background:var(--ui-bg);color:var(--ui-ink)}
 .shell .plan-tasks-card .plan-task-item{padding-block:8px}
 .shell .plan-tasks-card .routine-compact{gap:1px}
 .shell .plan-tasks-card .plan-task-head{align-items:center}
-.shell .plan-tasks-card .plan-task-head .routine-more-trigger{
- margin-block:-6px;
-}
 .shell .plan-tasks-card .plan-task-item .life-details small{
  margin-top:1px;line-height:1.45;
 }
@@ -137,9 +134,6 @@ body{background:var(--ui-bg);color:var(--ui-ink)}
  color:#a54148;background:#fff0ef;border-color:#e7c6c4;
 }
 .shell button:disabled{opacity:.45;cursor:not-allowed}
-.shell button[aria-pressed="true"]:not(.swipe-trigger){
- font-weight:700;
-}
 .shell :is(.creator-actions,.editor-actions,.task-push-actions,
            .plan-memory-actions,.pet-form-actions,.today-decision-actions){
  display:flex;flex-wrap:wrap;align-items:center;gap:9px;
@@ -150,53 +144,10 @@ body{background:var(--ui-bg);color:var(--ui-ink)}
 }
 
 /* More = optional actions only; swipe controls edit/delete. */
-.shell .routine-more-trigger{
- display:grid;place-items:center;width:44px;height:44px;
- border-radius:12px;background:transparent;color:var(--ui-muted);
-}
-.shell .routine-more-trigger[aria-expanded="true"]{background:var(--ui-brand-soft);color:var(--ui-brand)}
-.shell .routine-inline-actions{
- display:flex;flex-wrap:wrap;align-items:center;gap:8px;
- margin:6px 0 10px;padding:10px;
- border:1px solid var(--ui-line);border-radius:12px;
- background:var(--ui-surface);
-}
-.shell .routine-inline-actions button{
- min-height:40px;padding:8px 12px;border-radius:9px;
- border:1px solid #d8e7dc;
-}
 
 /* Recurring task's four contextual actions fit on a single row even on iPhone SE.
    Scope this to the recurring-task menu; other menus may have more actions. */
-.shell .routine-inline-actions[id^="routine-actions-"]{
- display:grid;
- grid-template-columns:repeat(4,minmax(0,1fr));
- gap:5px;
- padding:9px 8px;
- align-items:stretch;
-}
-.shell .routine-inline-actions[id^="routine-actions-"] > button{
- display:flex;
- align-items:center;
- justify-content:center;
- min-width:0;
- width:100%;
- min-height:44px;
- padding:7px 1px;
- white-space:nowrap;
- line-height:1.2;
- font-size:clamp(10px,2.7vw,12px);
- letter-spacing:-.15px;
- text-align:center;
-}
 @media(max-width:359px){
- .shell .routine-inline-actions[id^="routine-actions-"]{
-  gap:3px;
-  padding-inline:5px;
- }
-}
-.shell .shopping-plan-entry .shopping-inline-actions{
- padding:10px;margin-bottom:10px;border:1px solid var(--ui-line);
 }
 .shell :is(.routine-inline-actions,.plan-action-strip,.trip-card-actions,
            .shopping-row-actions){min-width:0}
@@ -241,7 +192,6 @@ body{background:var(--ui-bg);color:var(--ui-ink)}
  .shell .today-category-tabs button,.shell .plan-filter-tabs button,.shell .notice-tabs button{
   min-height:40px;
  }
- .shell .plan-task-head .routine-more-trigger{height:44px;width:44px}
  .shell .plan-task-footer{align-items:center}
  .shell .shopping-row-actions{max-width:55%;gap:5px}
  .shell .trip-card-actions{max-width:50%;gap:5px}
@@ -279,7 +229,6 @@ body{background:var(--ui-bg);color:var(--ui-ink)}
  .shell button{min-height:44px}
  .shell{scroll-padding-block-start:12px}
  .shell :is(button,[role="button"],a[href]){touch-action:manipulation}
- .shell :is(button,[role="button"]):not(.swipe-trigger){-webkit-tap-highlight-color:transparent}
  .shell :is(input[type="checkbox"],input[type="radio"]){
   accent-color:var(--ui-brand);min-width:22px;min-height:22px;
  }
