@@ -48,7 +48,12 @@ function toggle(){
  // The subtle neutral desktop trigger is a keyboard/mouse fallback, not More.
  void nextTick(()=>(firstAction.value||archiveAction.value||deleteAction.value)?.focus())
 }
-function closeFromKeyboard(){close();void nextTick(()=>(triggerRef.value||rowRef.value)?.focus())}
+function closeFromKeyboard(event:KeyboardEvent){
+ if(!opened.value)return
+ event.stopPropagation()
+ close()
+ void nextTick(()=>(triggerRef.value||rowRef.value)?.focus())
+}
 function activateRow(event:KeyboardEvent){
  if(event.target!==rowRef.value)return
  event.preventDefault()
@@ -123,7 +128,7 @@ onBeforeUnmount(()=>{releaseSwipeHelp(key.value);close()})
     :aria-expanded="opened" :tabindex="coarsePointer?0:-1"
     @touchstart.passive="start" @touchmove.passive="move" @touchend="end" @touchcancel="cancel"
     @keydown.enter.self="activateRow" @keydown.space.self="activateRow"
-    @keydown.esc.stop="closeFromKeyboard">
+    @keydown.esc="closeFromKeyboard">
     <div class="swipe-actions" :style="{width:actionWidth+'px'}">
       <button v-if="allowEdit" ref="firstAction" type="button" class="edit" :tabindex="opened?0:-1"
         :aria-label="editLabel" @click.stop="run('edit')">{{ editLabel }}</button>

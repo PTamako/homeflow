@@ -1036,8 +1036,13 @@ async function submitConvertWish(){
   {title:draft.title,destination:draft.destination.trim()}))
  if(!error.value)convertWishEdit.value=null
 }
-async function selectTrip(id:string){
-  try{const data=await api('/trips/'+id);tripDetail.value=data.trip;tripProgress.value=data.progress||[]}
+async function selectTrip(id:string,onlyIfOpen=false){
+  try{
+    const data=await api('/trips/'+id)
+    if(onlyIfOpen&&tripDetail.value?.id!==id)return
+    tripDetail.value=data.trip
+    tripProgress.value=data.progress||[]
+  }
   catch(e){error.value=(e as Error).message}
 }
 function itemDone(externalId:string){return !!tripProgress.value.find(p=>p.itemId===externalId&&p.completedAt)}
@@ -1051,10 +1056,12 @@ function tripDisplayTitle(item:Row){
    ?title.slice(time.length).replace(/^[\s·：:–—-]+/,'').trim():title
 }
 async function toggleTrip(id:string){
-  if(!tripDetail.value)return
+  const tripId=tripDetail.value?.id
+  if(!tripId)return
+  error.value=''
   try{
-    await api('/trips/'+tripDetail.value.id+'/progress','POST',{itemId:id,completed:!itemDone(id)})
-    await selectTrip(tripDetail.value.id)
+    await api('/trips/'+tripId+'/progress','POST',{itemId:id,completed:!itemDone(id)})
+    if(tripDetail.value?.id===tripId)await selectTrip(tripId,true)
     notify('旅行事项已更新')
   }catch(e){error.value=(e as Error).message}
 }
@@ -1400,7 +1407,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
 
 <template>
   <section class="life-area">
-    <p v-if="error" role="alert" class="life-error">{{ error }}</p>
+    <p v-if="error&&!tripDetail" role="alert" class="life-error">{{ error }}</p>
     <PageToast :toast="toast" />
  <ConfirmActionSheet v-if="confirmRequest" :request="confirmRequest"
    @confirm="acceptConfirm" @cancel="cancelConfirm"/>
@@ -2146,11 +2153,9 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
           <p v-if="!trips.length" class="life-empty">{{ planScope==='active'?'暂无进行中的旅行':'暂无已结束的旅行' }}</p>
           <button v-if="listCursors.trips" class="life-more" type="button" :disabled="pageBusy.trips"
             @click="loadMore('trips')">加载更多旅行</button>
-          <div v-if="tripDetail" class="trip-detail">
-            <div class="trip-detail-header">
-              <h3>{{ tripDetail.title }}</h3>
-              <button type="button" class="trip-detail-close" @click="tripDetail=null" aria-label="收起行程">×</button>
-            </div>
+          <EditBottomSheet v-if="tripDetail" :title="tripDetail.title" close-label="关闭行程"
+            :close-disabled="busy" @close="tripDetail=null">
+            <p v-if="error" role="alert" class="life-error">{{ error }}</p>
             <div class="trip-participant-summary">
               <span>参与人：{{ tripParticipantNames(tripDetail) }}</span>
               <span v-if="tripRewardPerPerson(tripDetail)">每人 {{ tripDetail.status==='completed'?'已获得':'结束后可获得' }} {{ tripRewardPerPerson(tripDetail) }} 分</span>
@@ -2228,7 +2233,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
               type="button" class="trip-finish-action" :disabled="busy" @click="completeTrip">
               <AppIcon name="check" :size="17"/> 完成整趟旅行
             </button>
-          </div>
+          </EditBottomSheet>
            <EditBottomSheet v-if="tripImportOpen" title="导入行程 JSON" :close-disabled="busy" @close="closeTripImport">
            <div class="trip-import">
             <label>导入到哪个旅行项目？
@@ -2424,9 +2429,10 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
 .trip-card-actions .life-link{min-height:44px;white-space:nowrap}
 .trip-card-actions .routine-more-trigger{width:44px;height:44px}
 .trip-inline-actions{display:flex;gap:6px;padding:5px 0 8px}
-.trip-detail-header{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.trip-detail-header h3{margin:0;min-width:0;overflow-wrap:anywhere}
-.trip-detail-close{display:grid;place-items:center;border:none;background:#e9f0e9;color:#567765;border-radius:9px;width:44px;height:44px;flex:none}
+.trip-day :deep(.swipe-row){border-radius:8px}
+.trip-day :deep(.swipe-content){background:#fff}
+.trip-day :deep(.swipe-trigger){top:50%;transform:translateY(-50%)}
+.trip-day :deep(.swipe-actions button){display:grid;place-items:center;flex:0 0 72px;min-height:0}
 .trip-progress{display:grid;grid-template-columns:1fr auto;gap:6px;margin:10px 0 12px;color:#506e5b;font-size:12px}
 .trip-progress-track{grid-column:1/-1;height:6px;background:#dfe9dd;border-radius:10px;overflow:hidden}
 .trip-progress-fill{height:100%;border-radius:10px;background:#43866a;transition:width .2s}
@@ -2503,8 +2509,8 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
 .plan-task-subtle:focus-visible,.plan-task-action:focus-visible{outline:2px solid #43866a;outline-offset:2px}
 .plan-task-action:disabled{opacity:.55}
 @media(max-width:370px){.plan-task-next{flex-basis:100%}}
-.life-area{margin:23px 0 5px}.life-grid--stale{visibility:hidden;pointer-events:none}.life-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;align-items:start}.life-card{background:#fff;border:1px solid #eeebe5;border-radius:18px;padding:20px;margin:0 0 16px;box-shadow:0 4px 16px #28332807}.life-card h2{font-size:17px;margin:0 0 11px}.life-card h3{font-size:15px}.life-caption{font-size:11px;line-height:1.7;color:#82948b}.life-empty{font-size:12px;color:#9ba69d;text-align:center;padding:14px 0}.life-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid #f0eee9;font-size:13px}.life-row label{display:flex;align-items:center;gap:8px}.life-row small{display:block;color:#87968b;margin-top:4px}.life-form{display:grid;gap:9px;margin-top:14px}.life-form input,.life-form select,.life-form textarea,.trip-import textarea{width:100%;padding:9px 11px;min-height:40px;border-radius:10px;border:1px solid #e0e7df;background:#fff;color:#283b30;font-size:13px}.life-form label{font-size:12px;color:#738477;display:grid;gap:5px}.life-form button,.trip-preview button{background:#478969;border:none;border-radius:10px;color:white;padding:10px 12px;font-weight:700}.life-link{color:#4a896b;background:#edf5ed;border:0;border-radius:9px;padding:8px;white-space:nowrap;font-size:12px}.life-error{background:#fff0eb;color:#a14d36;padding:12px;border-radius:10px;font-size:12px}.life-notice{background:#e5f2e8;color:#317355;padding:10px;border-radius:10px;font-size:12px}.trip-detail,.trip-import{padding:14px;background:#f6f8f2;border-radius:12px;margin-top:12px}.trip-import summary{cursor:pointer;font-size:13px;font-weight:700}.trip-import textarea{margin:10px 0}.trip-item{display:flex;align-items:flex-start;gap:9px;font-size:12px;margin:0;min-width:0}.trip-item input[type="checkbox"]{flex:0 0 19px;width:19px;height:19px;margin:1px 0 0;accent-color:#43866a}.trip-item-text{min-width:0;line-height:1.5;overflow-wrap:anywhere}.trip-item-text strong{white-space:nowrap;color:#4f715b;font-size:12px}.trip-day{border-top:1px solid #e8ece6;padding:11px 0}.trip-day>.life-heading{margin-bottom:10px!important;display:flex;align-items:center;gap:7px}.trip-day :deep(.swipe-content){padding:0;background:transparent}.trip-day .trip-detail-row{padding:7px 0}
-.trip-detail-row{display:flex;align-items:flex-start;justify-content:space-between;gap:7px;min-width:0;flex-wrap:nowrap}
+.life-area{margin:23px 0 5px}.life-grid--stale{visibility:hidden;pointer-events:none}.life-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;align-items:start}.life-card{background:#fff;border:1px solid #eeebe5;border-radius:18px;padding:20px;margin:0 0 16px;box-shadow:0 4px 16px #28332807}.life-card h2{font-size:17px;margin:0 0 11px}.life-card h3{font-size:15px}.life-caption{font-size:11px;line-height:1.7;color:#82948b}.life-empty{font-size:12px;color:#9ba69d;text-align:center;padding:14px 0}.life-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid #f0eee9;font-size:13px}.life-row label{display:flex;align-items:center;gap:8px}.life-row small{display:block;color:#87968b;margin-top:4px}.life-form{display:grid;gap:9px;margin-top:14px}.life-form input,.life-form select,.life-form textarea,.trip-import textarea{width:100%;padding:9px 11px;min-height:40px;border-radius:10px;border:1px solid #e0e7df;background:#fff;color:#283b30;font-size:13px}.life-form label{font-size:12px;color:#738477;display:grid;gap:5px}.life-form button,.trip-preview button{background:#478969;border:none;border-radius:10px;color:white;padding:10px 12px;font-weight:700}.life-link{color:#4a896b;background:#edf5ed;border:0;border-radius:9px;padding:8px;white-space:nowrap;font-size:12px}.life-error{background:#fff0eb;color:#a14d36;padding:12px;border-radius:10px;font-size:12px}.life-notice{background:#e5f2e8;color:#317355;padding:10px;border-radius:10px;font-size:12px}.trip-import{padding:14px;background:#f6f8f2;border-radius:12px;margin-top:12px}.trip-import summary{cursor:pointer;font-size:13px;font-weight:700}.trip-import textarea{margin:10px 0}.trip-item{display:flex;align-items:flex-start;gap:9px;font-size:12px;margin:0;min-width:0}.trip-item input[type="checkbox"]{flex:0 0 19px;width:19px;height:19px;margin:1px 0 0;accent-color:#43866a}.trip-item-text{min-width:0;line-height:1.5;overflow-wrap:anywhere}.trip-item-text strong{white-space:nowrap;color:#4f715b;font-size:12px}.trip-day{border-top:1px solid #e8ece6;padding:11px 0}.trip-day>.life-heading{margin-bottom:10px!important;display:flex;align-items:center;gap:7px}.trip-day .trip-detail-row{padding:7px 0}
+.trip-detail-row{display:flex;align-items:center;justify-content:space-between;gap:7px;min-width:0;min-height:48px;flex-wrap:nowrap}
 .trip-detail-row .trip-item{min-width:0;flex:1;overflow-wrap:anywhere;align-items:flex-start}.trip-detail-row .trip-item :deep(.status-badge){flex:none;margin-left:auto}
 .trip-item.done span{color:#9aa99d;text-decoration:line-through}
 .trip-item-actions{display:flex;gap:5px;flex:none}
@@ -2545,7 +2551,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
 .memory-visibility{display:inline-flex;align-items:center;gap:5px;max-width:100%;white-space:nowrap}
 .memory-visibility :deep(.app-icon),.memory-audience{flex:none}
 .memory-attribution{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.life-form,.life-card,.life-row,.trip-import,.trip-detail{min-width:0;max-width:100%}
+.life-form,.life-card,.life-row,.trip-import{min-width:0;max-width:100%}
 .life-row>*{min-width:0;overflow-wrap:anywhere}
 .life-row>button{flex:none}
 .life-form input:not([type="checkbox"]),.life-form select,.life-form textarea,

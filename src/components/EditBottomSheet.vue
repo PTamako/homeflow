@@ -22,8 +22,8 @@ let savedScrollY=0
 <script setup lang="ts">
 import {nextTick,onBeforeUnmount,onMounted,ref,useId} from 'vue'
 
-const props=withDefaults(defineProps<{title:string;closeDisabled?:boolean;priority?:'default'|'confirmation'}>(),{
- closeDisabled:false,priority:'default'
+const props=withDefaults(defineProps<{title:string;closeLabel?:string;closeDisabled?:boolean;priority?:'default'|'confirmation'}>(),{
+ closeLabel:'关闭编辑面板',closeDisabled:false,priority:'default'
 })
 const emit=defineEmits<{close:[]}>()
 const dialog=ref<HTMLElement|null>(null)
@@ -112,7 +112,7 @@ function unlockSheetScroll(){
     <header class="edit-sheet-header">
      <h2 :id="titleId">{{ title }}</h2>
      <button type="button" class="edit-sheet-close" :disabled="closeDisabled"
-       aria-label="关闭编辑面板" @click="requestClose">×</button>
+       :aria-label="closeLabel" @click="requestClose">×</button>
     </header>
     <div class="edit-sheet-content"><slot/></div>
    </section>

@@ -11,7 +11,7 @@ const financeApi=readFileSync(new URL('../worker/finance.js',import.meta.url),'u
 
 test('travel expenses expose direct compact entry without duplicated full-width actions',()=>{
   const block=life.slice(life.indexOf('<div class="trip-section-header"'),
-    life.indexOf('<div v-if="tripDetail" class="trip-detail">'))
+    life.indexOf('<EditBottomSheet v-if="tripDetail"'))
   assert.match(block, /class="life-link trip-finance-trigger"/)
   assert.match(block, /@click\.stop="toggleFinance\('trip',t\.id\)"/)
   assert.doesNotMatch(block, />费用与调整额<\/button>/)
@@ -19,6 +19,7 @@ test('travel expenses expose direct compact entry without duplicated full-width 
 })
 
 test('progress and overall travel completion stay separate',()=>{
+  assert.match(life, /<EditBottomSheet v-if="tripDetail"[^>]*close-label="关闭行程"[^>]*@close="tripDetail=null"/)
   assert.match(life, /tripItineraryCompleted=computed/)
   assert.match(life, /class="trip-progress-track"/)
   assert.match(life, /@click="completeTrip"/)
@@ -31,6 +32,13 @@ test('itinerary removes duplicated time and never prints internal packing owner 
   assert.match(life, /tripDisplayTitle\(it\)/)
   assert.match(life, /行李清单<\/b>/)
   assert.doesNotMatch(life, /行李清单 · \{\{ list\.owner \}\}/)
+})
+
+test('travel rows cover the swipe rail until revealed and fit both action buttons',()=>{
+  assert.match(life, /\.trip-day :deep\(\.swipe-content\)\{background:#fff\}/)
+  assert.doesNotMatch(life, /\.trip-day :deep\(\.swipe-content\)\{[^}]*background:transparent/)
+  assert.match(life, /\.trip-detail-row\{[^}]*min-height:48px/)
+  assert.match(life, /\.trip-day :deep\(\.swipe-actions button\)\{[^}]*place-items:center;flex:0 0 72px/)
 })
 
 test('many travel expense links are supported without duplicate ledger writes',()=>{
