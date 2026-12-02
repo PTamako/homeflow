@@ -3,6 +3,7 @@ import {remindersRoute,reminderDeliveryKey} from './reminders.js'
 import {jstNotificationDay,saveNotification,ensureScheduledNotification,existingScheduledDedupeKeys,findScheduledNotification} from './notifications.js'
 import {kakeiboBillReminderEvents,shouldCheckKakeiboBillsAtHour} from './kakeibo-bill-reminders.js'
 import {loadPrepaidOwnerAlertEvents} from './prepaid-alerts.js'
+import {loadCreditCardSpendingAlertEvents} from './credit-card-spending-alerts.js'
 
 const encoder=new TextEncoder()
 const bytes=(...parts)=> {
@@ -457,10 +458,14 @@ export async function runPushSchedule(env,now=Date.now()){
       console.warn('homeflow_personal_wallet_alerts_unavailable')
       return []
     })
+    const creditCardEvents=await loadCreditCardSpendingAlertEvents(env,member,day).catch(()=>{
+      console.warn('homeflow_credit_card_spending_alerts_unavailable')
+      return []
+    })
     if(!response.ok&&!annualExpiry&&!couponEvents.length&&!billEvents.length&&!walletEvents.length)continue
     const data=response.ok?await response.json():{items:[],quietHours:null}
     const scheduledData={...data,items:[
-      ...(annualExpiry?[annualExpiry]:[]),...couponEvents,...billEvents,...walletEvents,...(data.items||[])]}
+      ...(annualExpiry?[annualExpiry]:[]),...couponEvents,...billEvents,...walletEvents,...creditCardEvents,...(data.items||[])]}
     remindersCache.set(member.user_id,scheduledData)
     // Only one indexed lookup per member in the hourly catch-up phase.
     // If lookup fails, the idempotent INSERT remains a safe fallback.
