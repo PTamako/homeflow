@@ -225,7 +225,12 @@ function noticeSummary(item:Notice){
 async function open(item:Notice){
  // Open immediately while the user gesture is active (iOS may block popups
  // opened only after the asynchronous mark-read request).
- if(isPrepaidAlert(item)||isKakeiboBill(item)||isCreditCardSpendingAlert(item)){
+ if(isPrepaidAlert(item)||isKakeiboBill(item)){
+  window.open('https://kakeibo-f17.pages.dev/','_blank','noopener,noreferrer')
+  if(view.value==='received')await markRead(item)
+  return
+ }
+ if(isCreditCardSpendingAlert(item)){
   window.open('https://kakeibo-f17.pages.dev/','_blank','noopener,noreferrer')
   if(view.value==='received')await markRead(item)
   return
