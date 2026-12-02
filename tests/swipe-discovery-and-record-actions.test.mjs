@@ -23,9 +23,9 @@ test('one-time gesture tutorial is scoped across the entire app and persists aft
 
 test('no permanent blue/red stripes, but hidden swipe actions retain their original meaning',()=>{
  assert.doesNotMatch(swipe,/swipe-stripes|stripe-edit|stripe-delete/)
- assert.match(swipe,/\.swipe-actions \.edit\{background:#558bc9\}/)
- assert.match(swipe,/\.swipe-actions \.delete\{background:#d76178\}/)
- assert.match(swipe,/showTriggerUi=computed\(\(\)=>props\.showTrigger&&\(!coarsePointer\.value\|\|showHint\.value\)\)/)
+ assert.match(swipe,/\.swipe-actions \.edit\{background:#35699d\}/)
+ assert.match(swipe,/\.swipe-actions \.delete\{background:#aa3953\}/)
+ assert.match(swipe,/showTriggerUi=computed\(\(\)=>props\.showTrigger\)/)
  assert.match(swipe,/paddingRight:showTriggerUi\?'44px':'0px'/)
  assert.match(swipe,/class="swipe-chevron"/)
  assert.match(swipe,/role="group"/)

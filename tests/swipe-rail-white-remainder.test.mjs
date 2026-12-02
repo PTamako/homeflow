@@ -8,8 +8,8 @@ const life=read('LifePanel')
 
 test('the shared swipe rail hides its white background behind full-height colored actions',()=>{
  assert.match(swipe,/\.swipe-actions\{[^}]*background:#fff/)
- assert.match(swipe,/\.swipe-actions \.edit\{background:#558bc9\}/)
- assert.match(swipe,/\.swipe-actions \.delete\{background:#d76178\}/)
+ assert.match(swipe,/\.swipe-actions \.edit\{background:#35699d\}/)
+ assert.match(swipe,/\.swipe-actions \.delete\{background:#aa3953\}/)
  assert.match(swipe,/\.swipe-row\.is-open \.swipe-actions/)
 })
 

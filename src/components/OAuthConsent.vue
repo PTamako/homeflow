@@ -13,7 +13,7 @@ const challengeMethod=options.get('code_challenge_method')||''
 const state=options.get('state')||''
 const nonce=options.get('nonce')||''
 const clientNames:Record<string,string>={
- 'kakebo':'家計簿',
+ 'kakeibo':'家計簿',
  'it-study-platform':'知学',
  'jp-document-assistant':'日本生活文书助手'
 }
@@ -71,7 +71,7 @@ function cancel(){
    <div class="oauth-symbol" aria-hidden="true">⌂</div>
    <p class="oauth-overline">HOMEFLOW · 统一账号</p>
    <h2 id="oauth-title">授权登录 {{ appLabel }}</h2>
-   <p class="oauth-message">你正在使用 <strong>{{ nickname }}</strong><span v-if="role">（{{ role==='owner'?'家庭管理员':'家庭成员' }}）</span>登录另一个家庭应用。</p>
+   <p class="oauth-message">你正在使用 <strong>{{ nickname }}</strong><span v-if="role">（{{ role==='owner'?'家庭管理员':'家庭成员' }}）</span>登录 {{ appLabel }}。</p>
    <p class="oauth-message">该应用只会获取你的用户 ID、家庭、角色和昵称，不会获得 HomeFlow 密码。</p>
    <p v-if="!ready" class="oauth-error" role="alert">授权链接无效，请从应用的登录入口重新打开。</p>
    <p v-if="error" class="oauth-error" role="alert">{{ error }}</p>
@@ -81,7 +81,7 @@ function cancel(){
       {{ busy?'正在授权…':'允许并继续' }}
     </button>
    </div>
-   <p class="oauth-footnote">登录完成后由目标应用独立保存安全会话。</p>
+   <p class="oauth-footnote">授权完成后返回 {{ appLabel }}。从主屏幕打开的用户可切回原应用继续。</p>
   </section>
  </div>
 </template>
