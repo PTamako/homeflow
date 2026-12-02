@@ -42,6 +42,14 @@ function validatedTripPayload(p){
     t.startDate>t.endDate||!textOk(t.timeZone,80)||!list(t.participants,20)||!t.participants.length||
     !t.participants.every(idOk)||!/^[A-Z]{3}$/.test(t.currency)||!object(t.budget)||!amountOk(t.budget.amount)||
     t.budget.currency!==t.currency||!['estimate','confirmed'].includes(t.budget.status)||!list(t.days,366)||!t.days.length)return 'invalid_trip'
+  const b=t.budget
+  if(b.estimatedAmount!==undefined&&!amountOk(b.estimatedAmount))return 'invalid_budget'
+  if(b.categories!==undefined&&(!list(b.categories,100)||b.categories.some(c=>!object(c)||!textOk(c.label,150)||!amountOk(c.amount)||
+    !['estimate','confirmed'].includes(c.status)||c.optional!==undefined&&typeof c.optional!=='boolean')))return 'invalid_budget'
+  if(b.dailyMeals!==undefined&&(!list(b.dailyMeals,366)||b.dailyMeals.some(c=>!object(c)||!dateOk(c.date)||c.date<t.startDate||c.date>t.endDate||!amountOk(c.amount))||
+    new Set(b.dailyMeals.map(c=>c.date)).size!==b.dailyMeals.length))return 'invalid_budget'
+  if(b.note!==undefined&&!textOk(b.note,500))return 'invalid_budget'
+  if(b.categories?.length&&b.estimatedAmount!==undefined&&b.categories.reduce((n,c)=>n+c.amount,0)!==b.estimatedAmount)return 'invalid_budget'
   const collections=[['tasks',500],['packingLists',100],['bookings',100],['reminders',300]]
   for(const [key,max] of collections)if(t[key]!==undefined&&!list(t[key],max))return 'invalid_'+key
   const seen=new Set()
@@ -57,7 +65,7 @@ function validatedTripPayload(p){
       seen.add(e.externalId)
     }
   }
-  const taskIds=new Set()
+  const taskIds=seen
   for(const task of t.tasks||[]){
     if(!object(task)||!idOk(task.externalId)||!textOk(task.title)||taskIds.has(task.externalId)||
       task.dueDate!==null&&task.dueDate!==undefined&&!dateOk(task.dueDate)||
@@ -65,12 +73,19 @@ function validatedTripPayload(p){
     taskIds.add(task.externalId)
   }
   for(const p of t.packingLists||[]){
-    if(!object(p)||!idOk(p.externalId)||!idOk(p.owner)||!list(p.items,300))return 'invalid_packing'
-    for(const item of p.items)if(!object(item)||!idOk(item.externalId)||!textOk(item.label)||!Number.isInteger(item.quantity)||item.quantity<1||item.quantity>999)return 'invalid_packing'
+    if(!object(p)||!idOk(p.externalId)||seen.has(p.externalId)||!idOk(p.owner)||!list(p.items,300))return 'invalid_packing'
+    seen.add(p.externalId)
+    for(const item of p.items){
+      if(!object(item)||!idOk(item.externalId)||seen.has(item.externalId)||!textOk(item.label)||!Number.isInteger(item.quantity)||item.quantity<1||item.quantity>999)return 'invalid_packing'
+      seen.add(item.externalId)
+    }
   }
-  for(const booking of t.bookings||[])if(!object(booking)||!idOk(booking.externalId)||!textOk(booking.title)||
-    !['flight','train','hotel','activity','restaurant','other'].includes(booking.kind)||
-    !['not_booked','pending','booked','cancelled'].includes(booking.status))return 'invalid_booking'
+  for(const booking of t.bookings||[]){
+    if(!object(booking)||!idOk(booking.externalId)||seen.has(booking.externalId)||!textOk(booking.title)||
+      !['flight','train','hotel','activity','restaurant','other'].includes(booking.kind)||
+      !['not_booked','pending','booked','cancelled'].includes(booking.status))return 'invalid_booking'
+    seen.add(booking.externalId)
+  }
   for(const reminder of t.reminders||[])if(!object(reminder)||!idOk(reminder.externalId)||!idOk(reminder.target)||
     !Number.isInteger(reminder.offsetDays)||Math.abs(reminder.offsetDays)>365)return 'invalid_reminder'
   return null

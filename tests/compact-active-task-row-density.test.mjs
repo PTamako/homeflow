@@ -15,11 +15,12 @@ test('active task spacing is modestly condensed without losing full-height swipe
   assert.match(swipe,/\.swipe-actions\{position:absolute;right:0;inset-block:0;display:flex;align-items:stretch/)
 })
 
-test('compact task rows retain status, more menu, completion and assignee details',()=>{
+test('compact task rows retain status, swipe actions, completion and assignee details',()=>{
   const active=life.slice(life.indexOf('<template v-else-if="entry.kind===\'routine\'">'),life.indexOf('<p v-if="!routines.length'))
   assert.match(active,/class="plan-task-heading-actions"/)
   assert.match(active,/class="routine-description-row"/)
-  assert.match(active,/class="routine-more-trigger"/)
+  assert.doesNotMatch(active,/class="routine-more-trigger"/)
+  assert.match(active,/:extra-actions="routineSwipeActions\(r\)"/)
   assert.match(active,/class="once-task-identity routine-meta"/)
   assert.match(active,/@click="completeCurrentRoutine\(r,'completed'\)"/)
   assert.match(active,/@click="completeOnce\(t\)"/)

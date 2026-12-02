@@ -39,7 +39,7 @@ test('Today category tabs show actual due rows while wish/goal actions live only
  assert.doesNotMatch(app,/ShoppingLedgerPicker/)
  const life=readFileSync(new URL('../src/components/LifePanel.vue',import.meta.url),'utf8')
  const finance=readFileSync(new URL('../src/components/FinancePanel.vue',import.meta.url),'utf8')
- assert.match(life,/finishWish\(w\)/)
+ assert.match(life,/finishWish\(row\)/)
  assert.match(life,/ShoppingLedgerPicker/)
  assert.match(finance,/confirmGoalCompleted/)
  assert.match(finance,/initialPeriodKey/)

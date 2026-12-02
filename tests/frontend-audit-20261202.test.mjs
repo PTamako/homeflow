@@ -35,7 +35,7 @@ function financeFixture(){
  const source=read('../src/components/FinancePanel.vue'),requests=[]
  const ctx=vm.createContext({
   available:ref(true),target:ref('trip-a'),kind:ref('trip'),
-  links:ref([]),sanitizedTripTotal:ref(0),sanitizedTripCount:ref(0),
+  links:ref([]),sanitizedTripTotal:ref(0),sanitizedTripCount:ref(0),tripLinksReady:ref(false),
   start:ref('2026-12-01'),end:ref('2026-12-02'),entries:ref([]),nextCursor:ref(null),
   busy:ref(false),error:ref(''),recurringGoal:ref(false),netLoaded:ref(false),
   linksRequest:0,candidatesRequest:0,URLSearchParams,clearToast(){},

@@ -366,7 +366,7 @@ onUnmounted(()=>{
   <ul v-else-if="rows.length" class="feed-list">
    <li v-for="row in rows" :key="row.kind+':'+row.id" class="feed-item">
     <SwipeActions :id="row.id" scope="family-approval-history" :allow-edit="false"
-     :allow-delete="canDismiss(row)" :show-trigger="canDismiss(row)"
+     :allow-delete="canDismiss(row)"
      delete-label="删除记录" @delete="dismissHistory(row)">
     <div class="feed-top">
      <b>{{title(row)}}</b>

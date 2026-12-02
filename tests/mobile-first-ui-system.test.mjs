@@ -35,37 +35,29 @@ test('every form uses bounded touch-safe fields without forcing horizontal overf
  assert.match(css,/--ui-field/)
 })
 
-test('mobile lists and buttons use shared semantic hierarchy, never extra edit/delete in More',()=>{
- for(const kind of ['.life-row','.task-row','.notice-item','.reminder-item','.ledger-entry','.trash-item'])
-   assert.ok(css.includes(kind),kind)
- for(const kind of ['.routine-inline-actions','.routine-more-trigger','.life-link',
+test('mobile lists and buttons use shared semantic hierarchy without persistent detail menus',()=>{
+ for(const kind of ['.life-row','.task-row','.notice-item','.reminder-item','.ledger-entry','.trash-item','.life-link',
    '.creator-save','.editor-save','.creator-cancel','.editor-cancel',
    '.today-category-tabs','.plan-filter-tabs','.notice-tabs','.task-list-pager'])
    assert.ok(css.includes(kind),kind)
- assert.match(css,/\.shell \.routine-more-trigger\{[\s\S]*?width:44px;height:44px/)
- assert.match(css,/\.shell \.routine-inline-actions\{[\s\S]*?border:1px solid var\(--ui-line\)/)
  assert.match(life,/activeSwipeId\.value=''/)
- assert.match(life,/@keydown\.esc\.stop="expandedTaskMenu=null"/)
- for(const menu of life.matchAll(/class="routine-inline-actions[^"]*" role="group"[\s\S]*?<\/div>/g)){
-  assert.doesNotMatch(menu[0],/>编辑<\/button>|>删除<\/button>/)
- }
+ assert.doesNotMatch(life,/routine-more-trigger|expandedTaskMenu|name="ellipsis"/)
+ assert.match(life,/@action="handleDetailSwipe/)
 })
 
-test('swipe controls have 44px affordance and accessible keyboard focus',()=>{
- assert.match(swipe,/actionWidth=computed\(\(\)=>count\.value\*72\)/)
- assert.match(swipe,/paddingRight:showTriggerUi\?'44px':'0px'/)
- assert.match(swipe,/height:44px;width:44px/)
+test('swipe controls have full-width actions and accessible keyboard focus',()=>{
+ assert.match(swipe,/actionWidth=computed\(\(\)=>Math.min\(count.value\*72/)
  assert.match(swipe,/min-width:72px;max-width:72px/)
  assert.match(swipe,/ref="firstAction"/)
  assert.match(swipe,/ref="deleteAction"/)
- assert.match(swipe,/ref="triggerRef"/)
- assert.match(swipe,/nextTick\(\(\)=>\(firstAction\.value\|\|archiveAction\.value\|\|deleteAction\.value\)\?\.focus\(\)\)/)
+ assert.match(swipe,/nextTick\(\(\)=>\(firstAction.value\|\|archiveAction.value\|\|deleteAction.value/)
  assert.match(swipe,/@keydown\.esc="closeFromKeyboard"/)
  assert.match(swipe,/touch-action:pan-y/)
  assert.match(swipe,/\.swipe-actions\{[\s\S]*?visibility:hidden/)
- assert.match(swipe,/class="swipe-chevron"/)
  assert.match(swipe,/showHint=computed/)
  assert.match(swipe,/@keydown.enter.self="activateRow"/)
+ assert.match(swipe,/tabindex="0"/)
+ assert.doesNotMatch(swipe,/swipe-chevron|swipe-trigger|paddingRight:/)
 })
 
 test('mobile global search stays inside its bounded bottom sheet and daily items retain swipe actions',()=>{

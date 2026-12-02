@@ -28,20 +28,21 @@ test('recurring and one-off task edit/delete rails fill complete tall rows',()=>
  assert.match(tasks,/scope="routines"/)
  assert.match(tasks,/scope="one-time-plans"/)
  assert.match(tasks,/class="plan-task-footer"/)
- assert.match(tasks,/class="routine-more-trigger"/)
+ assert.doesNotMatch(tasks,/class="routine-more-trigger"/)
 })
 
-test('opening Edit/Delete on a list entry closes contextual More, without losing real action handlers',()=>{
- assert.match(swipe,/defineEmits<\{open:\[\];edit:\[\];archive:\[\];delete:\[\]\}>/)
- assert.match(swipe,/activeSwipeId\.value=key\.value\s*\/\/ A contextual More menu must close/)
+test('one open swipe row and contextual actions retain real action handlers',()=>{
+ assert.match(swipe,/activeSwipeId\.value=key\.value/)
  assert.match(swipe,/emit\('open'\)/)
+ assert.match(swipe,/emit\('action',key\)/)
  for(const scope of ['routines','one-time-plans','shopping','wishes','trips']){
   const i=life.indexOf('scope="'+scope+'"')
   assert.ok(i>0,scope)
   const tag=life.slice(i,life.indexOf('>',i))
-  assert.match(tag,/@open="expandedTaskMenu=null"/,scope)
+  assert.match(tag,/:extra-actions=/,scope)
+  assert.match(tag,/@action="handleDetailSwipe/,scope)
   assert.match(tag,/@edit=/,scope)
   assert.match(tag,/@delete=/,scope)
  }
- assert.match(life,/expandedTaskMenu\.value=null/)
+ assert.doesNotMatch(life,/expandedTaskMenu|toggleTaskMenu/)
 })
