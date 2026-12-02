@@ -23,3 +23,25 @@ test('invalid ranges and unsafe thresholds are ignored',()=>{
  assert.deepEqual(creditCardSpendingAlertEvents({...item,periodStart:'2027-10-10'},'2026-12-02','abcd'),[])
  assert.deepEqual(creditCardSpendingAlertEvents({...item,lowerThresholdJpy:1.5},'2026-12-02','abcd'),[])
 })
+
+test('private loader scopes to the current owner and suppresses already-delivered period alerts',async()=>{
+ const {loadCreditCardSpendingAlertEvents}=await import('../worker/credit-card-spending-alerts.js')
+ const item={name:'楽天カード',version:2,amount:125000,periodStart:'2026-10-11',
+  periodEnd:'2027-10-10',lowerEnabled:true,lowerThresholdJpy:100000,
+  upperEnabled:true,upperThresholdJpy:300000}
+ const calls=[]
+ const env={KAKEBO_LEDGER_SERVICE:{async fetch(url,options){
+  calls.push({url:String(url),method:options.method})
+  return new Response(JSON.stringify({ok:true,householdId:'home',ownerUserId:'owner',
+   day:'2026-12-02',items:[item]}),{status:200,headers:{'content-type':'application/json'}})
+ }},DB:{prepare(sql){return {bind(...args){this.args=args;return this},
+   async first(){return null}}}}}
+ const events=await loadCreditCardSpendingAlertEvents(env,{user_id:'owner',household_id:'home'},'2026-12-02')
+ assert.equal(events.length,1)
+ assert.match(events[0].alertOnceKey,/lower:/)
+ assert.match(calls[0].url,/ownerUserId=owner/)
+ assert.equal(calls[0].method,'GET')
+ const deliveredEnv={...env,DB:{prepare(){return {bind(){return this},async first(){return {seen:1}}}}}}
+ assert.equal((await loadCreditCardSpendingAlertEvents(deliveredEnv,
+  {user_id:'owner',household_id:'home'},'2026-12-02')).length,0)
+})
