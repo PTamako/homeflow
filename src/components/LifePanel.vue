@@ -1047,9 +1047,19 @@ async function selectTrip(id:string,onlyIfOpen=false){
 }
 function itemDone(externalId:string){return !!tripProgress.value.find(p=>p.itemId===externalId&&p.completedAt)}
 const tripItineraryItems=computed(()=>(tripDetail.value?.plan?.trip?.days||[])
-  .flatMap((day:Row)=>day.items||[]))
+  .flatMap((day:Row)=>day.items||[]).filter((item:Row)=>!budgetNote(item)))
 const tripItineraryCompleted=computed(()=>tripItineraryItems.value
   .filter((it:Row)=>itemDone(String(it.externalId))).length)
+const tripDay=ref('')
+const expandedTripItem=ref('')
+watch(()=>tripDetail.value?.id,()=>{tripDay.value='';expandedTripItem.value=''})
+const tripDaysVisible=computed(()=>(tripDetail.value?.plan?.trip?.days||[]).filter((day:Row)=>!tripDay.value||day.date===tripDay.value))
+function dayActivities(day:Row){return (day.items||[]).filter((item:Row)=>!budgetNote(item))}
+function budgetNote(item:Row){return /^【(?:两人|全程|旅行)?预算】/.test(String(item.title||''))}
+const tripBudgetNotes=computed(()=>(tripDetail.value?.plan?.trip?.days||[]).flatMap((day:Row)=>day.items||[]).filter(budgetNote))
+const tripTransport=computed(()=>(tripDetail.value?.plan?.trip?.days||[]).flatMap((day:Row)=>
+ (day.items||[]).filter((item:Row)=>item.category==='transport' && item.verification?.status!=='verified')
+ .map((item:Row)=>({date:day.date,item}))))
 function tripDisplayTitle(item:Row){
  const title=String(item.title||''),time=String(item.startTime||'')
  return time&&title.startsWith(time)
@@ -2160,6 +2170,15 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
               <span>参与人：{{ tripParticipantNames(tripDetail) }}</span>
               <span v-if="tripRewardPerPerson(tripDetail)">每人 {{ tripDetail.status==='completed'?'已获得':'结束后可获得' }} {{ tripRewardPerPerson(tripDetail) }} 分</span>
             </div>
+            <div class="trip-summary">
+              <strong>旅行预算 · {{ tripDetail.currency }} {{ Number(tripDetail.budgetAmount||0).toLocaleString() }}</strong>
+              <details v-if="tripBudgetNotes.length"><summary>预算明细</summary><SwipeActions v-for="note in tripBudgetNotes" :key="note.externalId" :id="note.externalId" :scope="'trip-'+tripDetail.id"
+                :allow-edit="tripDetail.createdBy===props.userId" :allow-delete="tripDetail.createdBy===props.userId"
+                @edit="editTripItem(note)" @delete="removeTripItem(note)"><p>{{ note.title }}</p></SwipeActions></details>
+              <details v-if="tripTransport.length"><summary>待核对的交通（{{ tripTransport.length }}）</summary>
+                <p v-for="entry in tripTransport" :key="entry.item.externalId"><b>{{ entry.date }} {{ entry.item.startTime }}</b> {{ tripDisplayTitle(entry.item) }}</p>
+              </details>
+            </div>
             <div class="trip-progress">
               <span>行程清单 {{ tripItineraryCompleted }} / {{ tripItineraryItems.length }}</span>
               <span>{{ tripItineraryItems.length?Math.round(tripItineraryCompleted/tripItineraryItems.length*100):0 }}%</span>
@@ -2169,17 +2188,21 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
               </div>
             </div>
             <template v-if="tripDetail.plan">
-              <div v-for="d in tripDetail.plan.trip.days" :key="d.date" class="trip-day"><b>{{ d.date }}</b>
-                <SwipeActions v-for="it in d.items" :key="it.externalId" :id="it.externalId" :scope="'trip-'+tripDetail.id"
+              <label v-if="tripDetail.plan.trip.days.length>1" class="trip-day-picker">查看日期
+                <select v-model="tripDay"><option value="">全部日期</option><option v-for="day in tripDetail.plan.trip.days" :key="day.date" :value="day.date">{{ day.date }}</option></select>
+              </label>
+              <div v-for="d in tripDaysVisible" :key="d.date" class="trip-day"><b>{{ d.date }}</b>
+                <SwipeActions v-for="it in dayActivities(d)" :key="it.externalId" :id="it.externalId" :scope="'trip-'+tripDetail.id"
                     :allow-edit="tripDetail.createdBy===props.userId"
                     :allow-delete="tripDetail.createdBy===props.userId"
                     @edit="editTripItem(it)" @delete="removeTripItem(it)">
                   <div class="trip-detail-row">
                   <label class="trip-item" :class="{done:itemDone(it.externalId)}">
                     <input type="checkbox" :checked="itemDone(it.externalId)" @change="toggleTrip(it.externalId)"/>
-                    <span class="trip-item-text"><strong>{{ it.startTime||'待定' }}</strong> · {{ tripDisplayTitle(it) }}</span>
+                    <span class="trip-item-text"><strong>{{ it.startTime||'待定' }}</strong> · {{ expandedTripItem===it.externalId || tripDisplayTitle(it).length<=44 ? tripDisplayTitle(it) : tripDisplayTitle(it).slice(0,44)+'…' }}</span>
                     <StatusBadge :code="itemDone(it.externalId)?'completed':'pending'" />
                   </label>
+                    <button v-if="tripDisplayTitle(it).length>44" class="trip-expand" :aria-expanded="expandedTripItem===it.externalId" @click="expandedTripItem=expandedTripItem===it.externalId?'':it.externalId">{{ expandedTripItem===it.externalId?'收起':'展开全文' }}</button>
                 </div>
                 </SwipeActions></div>
               <div v-if="tripDetail.plan.trip.tasks?.length" class="trip-day">
@@ -2429,6 +2452,12 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
 .trip-card-actions .life-link{min-height:44px;white-space:nowrap}
 .trip-card-actions .routine-more-trigger{width:44px;height:44px}
 .trip-inline-actions{display:flex;gap:6px;padding:5px 0 8px}
+.trip-summary{display:grid;gap:4px;padding:12px;background:#f1f6f1;border-radius:12px}
+.trip-summary summary,.trip-expand{min-height:44px;align-content:center;cursor:pointer}
+.trip-day-picker{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:12px;background:white;padding:6px 0}
+.trip-day-picker select{min-height:44px;max-width:100%;font-size:16px}
+.trip-expand{background:none;border:0;color:#345f48}
+.trip-detail-row:has(.trip-expand){display:block}
 .trip-day :deep(.swipe-row){border-radius:8px}
 .trip-day :deep(.swipe-content){background:#fff}
 .trip-day :deep(.swipe-trigger){top:50%;transform:translateY(-50%)}

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref,nextTick,watch} from 'vue'
 import {activeSwipeId} from '../swipe-state'
-import AppIcon from './AppIcon.vue'
 import {swipeHelpLearned,swipeHelpOwner,claimSwipeHelp,releaseSwipeHelp,acknowledgeSwipeHelp} from '../swipe-discovery'
 
 // One open row across the app, including different sections and pages.
@@ -31,7 +30,7 @@ const triggerRef=ref<HTMLButtonElement|null>(null)
 const rowRef=ref<HTMLDivElement|null>(null)
 const coarsePointer=ref(false)
 const showHint=computed(()=>coarsePointer.value&&swipeHelpOwner.value===key.value&&!swipeHelpLearned.value)
-const showTriggerUi=computed(()=>props.showTrigger&&(!coarsePointer.value||showHint.value))
+const showTriggerUi=computed(()=>props.showTrigger)
 let touchStart:{x:number;y:number}|null=null
 let axis:'horizontal'|'vertical'|null=null
 let touchedAt=0
@@ -103,6 +102,7 @@ function tapContent(event:MouseEvent){
 }
 function run(action:'edit'|'archive'|'delete'){
   close()
+  rowRef.value?.focus({preventScroll:true})
   if(action==='edit')emit('edit')
   else if(action==='archive')emit('archive')
   else emit('delete')
@@ -147,7 +147,7 @@ onBeforeUnmount(()=>{releaseSwipeHelp(key.value);close()})
       :aria-label="'左滑或点击展开'+[allowEdit?editLabel:'',allowArchive?archiveLabel:'',allowDelete?deleteLabel:''].filter(Boolean).join('/')"
       :aria-expanded="opened" :title="'左滑'+[allowEdit?editLabel:'',allowArchive?archiveLabel:'',allowDelete?deleteLabel:''].filter(Boolean).join('/')"
       @click.stop="toggle">
-      <span class="swipe-chevron" aria-hidden="true"><AppIcon name="chevron-down" :size="19" class="swipe-chevron-icon"/></span>
+      <span class="swipe-chevron" aria-hidden="true">⋯</span>
     </button>
   </div>
   <slot v-else/>
@@ -164,15 +164,15 @@ onBeforeUnmount(()=>{releaseSwipeHelp(key.value);close()})
 .swipe-row.is-open .swipe-actions,.swipe-row.is-dragging .swipe-actions{visibility:visible}
 .swipe-actions button{border:0;border-radius:0;color:#fff;font-size:12px;font-weight:700;
   min-width:72px;max-width:72px;padding:0 5px}
-.swipe-actions .edit{background:#558bc9}
-.swipe-actions .archive{background:#51836b}
-.swipe-actions .delete{background:#d76178}
+.swipe-actions .edit{background:#35699d}
+.swipe-actions .archive{background:#3c7058}
+.swipe-actions .delete{background:#aa3953}
 .swipe-trigger{position:absolute;z-index:2;right:0;top:8px;
   height:44px;width:44px;display:grid;place-items:center;background:transparent;
   border:0;color:#829c8c;border-radius:8px;touch-action:manipulation}
 .swipe-chevron{display:grid;place-items:center;width:26px;height:28px;
   border-radius:9px;background:#f0f4f0;color:#789182}
-.swipe-chevron-icon{transform:rotate(90deg)}
+.swipe-chevron{font-size:21px;font-weight:700;color:#456850}
 .swipe-trigger:active .swipe-chevron{background:#e6eee7}
 .swipe-discovery{display:flex;align-items:center;gap:8px;flex-wrap:wrap;
   padding:7px 10px;margin:0 0 5px;border:1px solid #dce9df;
@@ -183,6 +183,10 @@ onBeforeUnmount(()=>{releaseSwipeHelp(key.value);close()})
   border-radius:8px;min-height:34px;padding:5px 10px;font-size:11px;font-weight:700}
 .swipe-row:focus-visible{outline:2px solid #43866a;outline-offset:-2px}
 @media(pointer:coarse){.swipe-discovery button{min-height:44px}}
+.swipe-row.is-open{display:flex;flex-direction:column}
+.swipe-row.is-open .swipe-content{transform:none!important;padding-right:0!important;order:0}
+.swipe-row.is-open .swipe-actions{position:static;align-self:flex-end;order:1;gap:0}
+.swipe-row.is-open .swipe-actions button{height:44px;border-radius:8px;font-size:14px}
 .swipe-actions button:active{filter:brightness(.92)}
 .swipe-trigger:hover{background:#f0f5f1}
 .swipe-trigger .swipe-chevron{pointer-events:none}
