@@ -4,25 +4,28 @@ import DateField from './components/DateField.vue'
 import {computed,onMounted,onBeforeUnmount,nextTick,ref,watch} from 'vue'
 import {listPending,syncPending,removePending,type PendingTaskOp} from './offline-tasks'
 import {validLocalPassword,registerPassword,loginPassword} from './auth-crypto'
+import {defineLazyPanel} from './lazy-panel.mjs'
 import LifePanel from './components/LifePanel.vue'
 import {clearPhotoCache} from './photo-session-cache'
 import {isPhotoPickerOpen,skipPhotoPickerForeground,resetPhotoPickerGuard} from './photo-picker-foreground.mjs'
 import GlobalSearch from './components/GlobalSearch.vue'
-import ManagePage from './components/ManagePage.vue'
-import PetHealthPanel from './components/PetHealthPanel.vue'
-import ProfileEditor from './components/ProfileEditor.vue'
 import EditBottomSheet from './components/EditBottomSheet.vue'
 import ConfirmActionSheet from './components/ConfirmActionSheet.vue'
 import {useConfirmAction} from './use-confirm-action'
 import MobileSelectHost from './components/MobileSelectHost.vue'
 import AppIcon from './components/AppIcon.vue'
-import OAuthConsent from './components/OAuthConsent.vue'
 import StatusBadge from './components/StatusBadge.vue'
 import SwipeActions from './components/SwipeActions.vue'
 import PageToast from './components/PageToast.vue'
 import TodayNotifications from './components/TodayNotifications.vue'
-import HouseholdPoints from './components/HouseholdPoints.vue'
 import {usePageToast} from './page-toast'
+// Today stays ready without downloading account management, backup/ZIP or
+// profile editors. Each panel loads only when its existing UI is opened.
+const ManagePage=defineLazyPanel(()=>import('./components/ManagePage.vue'),'管理中心',refreshToLatest)
+const PetHealthPanel=defineLazyPanel(()=>import('./components/PetHealthPanel.vue'),'宠物护理',refreshToLatest)
+const ProfileEditor=defineLazyPanel(()=>import('./components/ProfileEditor.vue'),'档案编辑',refreshToLatest)
+const OAuthConsent=defineLazyPanel(()=>import('./components/OAuthConsent.vue'),'授权页面',refreshToLatest)
+const HouseholdPoints=defineLazyPanel(()=>import('./components/HouseholdPoints.vue'),'家庭积分',refreshToLatest)
 type User={id:string;loginName:string;role:'owner'|'member';householdId:string;householdName:string}
 type Profile={id:string;memberUserId:string|null;type:'person'|'pet';displayName:string;birthday:string|null;relation:string;adoptedOn:string|null;weightGrams:number|null;notes:string}
 type Member={id:string;loginName:string;role:'owner'|'member'}
@@ -100,6 +103,14 @@ const peopleVisibleCount=ref(listPageSize)
 const petsVisibleCount=ref(listPageSize)
 const routineBusy=ref(false)
 const tab=ref<'today'|'family'|'plans'|'memories'|'manage'>('today')
+// Preserve Management's existing v-show/active cleanup after its first visit,
+// but do not mount its async loader while it has never been opened. Scope the
+// visit to the signed-in user so a later account gets a fresh component tree.
+const manageLoadedForUser=ref<string|null>(null)
+watch([tab,()=>user.value?.id],([currentTab,userId])=>{
+  if(manageLoadedForUser.value!==userId)manageLoadedForUser.value=null
+  if(currentTab==='manage'&&userId)manageLoadedForUser.value=userId
+},{immediate:true})
 const unreadNotificationCount=ref(0)
 const todayNotificationsRef=ref<{refresh:()=>Promise<boolean>}|null>(null)
 const notificationToOpen=ref('')
@@ -862,9 +873,8 @@ onBeforeUnmount(()=>{
 
 <template>
   <div class="shell">
-    <OAuthConsent v-if="oauthLanding&&authReady&&user&&!authFailure" />
     <header class="topbar"><div class="brand"><span class="brand-icon"><AppIcon name="house" :size="22" /></span>HomeFlow</div>
-      <GlobalSearch v-if="authReady&&user" @select="openSearchResult"/>
+      <GlobalSearch v-if="authReady&&user&&!oauthLanding" @select="openSearchResult"/>
       <span v-else class="phase">OUR LITTLE HOME</span></header>
     <aside v-if="updateReady" class="app-update-banner" role="status">
       <span>HomeFlow 有新版本，刷新后即可使用。</span>
@@ -912,6 +922,11 @@ onBeforeUnmount(()=>{
           <button v-else type="button" class="text-button" @click="authMode='bootstrap';error=''">首次初始化</button>
         </div>
       </form>
+    </main>
+    <!-- The consent module may still be downloading. Keep its loading/error
+         screen exclusive so no Today fetches or business actions run behind it. -->
+    <main v-else-if="oauthLanding" class="auth-content oauth-landing" aria-label="授权登录">
+      <OAuthConsent />
     </main>
     <main v-else class="content" :style="planFocusHoldHeight?{minHeight:planFocusHoldHeight+'px'}:undefined">
       <div class="eyebrow">OUR LITTLE HOME</div>
@@ -1122,7 +1137,7 @@ onBeforeUnmount(()=>{
         @edit-profile="openBirthdayProfileEditor" @tasks-changed="() => loadTodayPage(true)"
         @open-plans="openPlans" @back-to-today="returnToToday" @clear-plan-focus="clearPlanFocus"
         @plan-focus-settled="onPlanFocusSettled" />
-      <ManagePage :key="user.id+':'+manageRevisionCounter" v-show="tab==='manage'" :active="tab==='manage'"
+      <ManagePage :key="user.id+':'+manageRevisionCounter" v-show="tab==='manage'" v-if="manageLoadedForUser===user.id" :active="tab==='manage'"
         :user-id="user.id" :login-name="user.loginName" :members="members" :profiles="profiles" :is-owner="user.role==='owner'"
         :today-date="currentJstDay" :today-entry-keys="todayEntryKeys"
         @logout="logout" />
@@ -1130,7 +1145,7 @@ onBeforeUnmount(()=>{
     <PageToast :toast="toast" />
     <ConfirmActionSheet v-if="confirmRequest" :request="confirmRequest"
       @confirm="acceptConfirm" @cancel="cancelConfirm"/>
-    <nav v-if="authReady&&user" class="nav" aria-label="页面导航">
+    <nav v-if="authReady&&user&&!oauthLanding" class="nav" aria-label="页面导航">
       <button v-for="n in nav" :key="n.id" :class="['nav-item',{selected:tab===n.id}]" @click="navigateTab(n.id)">
         <AppIcon :name="n.icon" :size="23" />
 
@@ -1142,6 +1157,7 @@ onBeforeUnmount(()=>{
 </template>
 
 <style scoped>
+.oauth-landing{min-height:calc(100dvh - 65px);display:grid;align-content:center;padding-block:24px}
 .app-update-banner{position:sticky;top:0;z-index:40;display:flex;align-items:center;
   flex-wrap:wrap;gap:8px;padding:9px 14px;background:#f3f8f4;
   border-bottom:1px solid #d8e6dc;color:#365845;font-size:12px;line-height:1.4}

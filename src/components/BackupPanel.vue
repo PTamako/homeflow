@@ -80,6 +80,9 @@ async function api(path:string,method='GET',payload?:unknown){
   const response=await fetch('/api'+path,{method,credentials:'same-origin',cache:'no-store',
     ...(payload===undefined?{}:{headers:{'content-type':'application/json'},body:JSON.stringify(payload)})})
   const data=await response.json()
+  if(!response.ok&&data.error==='restore_trip_row_too_large')
+    throw Error('旅行记录超过数据库整行 '+data.maxBytes+' 字节上限'+
+      (typeof data.recordId==='string'?'（ID '+data.recordId+'）':'')+'，无法恢复')
   if(!response.ok)throw Error(data.error||'server_error')
   return data
 }
@@ -249,7 +252,7 @@ async function chooseArchive(file:File|null){
     const chunks=planRestoreChunks(snapshot.records,order)
     // Server validates all records before any import. A local preview never writes to D1.
     for(const chunk of chunks){
-      await api('/portable/restore','POST',{...chunk,preview:true})
+      await api(chunk.single?'/portable/restore-single':'/portable/restore','POST',{...chunk,preview:true})
     }
     preview.value=snapshot
     notify('校验完成：可恢复 '+Object.values(snapshot.records).reduce((n,a)=>n+a.length,0)+
@@ -273,7 +276,7 @@ async function restore(){
   pending.value=true;error.value='';status.value='正在恢复…';restoreCounts.value={}
   try{
     for(const chunk of chunks){
-      const result=await api('/portable/restore','POST',{...chunk,confirm:true})
+      const result=await api(chunk.single?'/portable/restore-single':'/portable/restore','POST',{...chunk,confirm:true})
       restoreCounts.value[chunk.dataset]=(restoreCounts.value[chunk.dataset]||0)+Number(result.inserted||0)
     }
     const ownMemories=new Set((snapshot.records.memories||[]).map(m=>String(m.id)))

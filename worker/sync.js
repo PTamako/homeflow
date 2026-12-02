@@ -54,7 +54,7 @@ export function mutationChangesState(path,body){
     body.readOnly===true||body.changed===false)return false
  if(path==='/api/notifications/today/read-all')
    return Number(body.markedCount)>0
- if(path==='/api/portable/restore')
+ if(path==='/api/portable/restore'||path==='/api/portable/restore-single')
    return Number(body.inserted)>0
  if(path==='/api/recycle/empty')
    return Number(body.deleted)>0

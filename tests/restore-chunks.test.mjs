@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
 import vm from 'node:vm'
-import {planRestoreChunks,RESTORE_MAX_BYTES,RESTORE_MAX_ITEMS} from '../src/restore-chunks.mjs'
+import {planRestoreChunks,RESTORE_MAX_BYTES,RESTORE_MAX_ITEMS,RESTORE_SINGLE_MAX_BYTES,
+ RESTORE_TRIP_MAX_ROW_BYTES} from '../src/restore-chunks.mjs'
 import {portableRoute} from '../worker/portable.js'
 
 const uuid=index=>'00000000-0000-4000-8000-'+String(index).padStart(12,'0')
@@ -61,9 +62,10 @@ test('exact UTF-8 boundary includes dataset, array punctuation and both mode env
  assert.equal(byteLength({...chunks[0],preview:true}),RESTORE_MAX_BYTES)
  assert.equal(byteLength({...chunks[0],confirm:true}),RESTORE_MAX_BYTES)
  item.plan_json+='x'
- assert.throws(()=>planRestoreChunks({trips:[item]},['trips']),error=>
-  error.message.includes('trips 第 1 条')&&error.message.includes(uuid(1))&&
-  error.message.includes('100001 字节')&&error.message.includes('尚未写入任何记录'))
+ const [single]=planRestoreChunks({trips:[item]},['trips'])
+ assert.equal(single.single,true)
+ assert.deepEqual(single.items,[item])
+ assert.ok(byteLength({...single,confirm:true})<=RESTORE_SINGLE_MAX_BYTES)
 })
 
 test('JSON escaping, multibyte travel plans and the record-count cap never drop or reorder records',()=>{
@@ -87,14 +89,15 @@ const extract=(start,end)=>{
  return stripTypeScriptTypes(source.slice(begin,finish),{mode:'strip'})
 }
 const ref=value=>({value})
-function componentFixture(){
+function componentFixture(handle){
  const calls=[],messages=[]
  const order=[...source.match(/const order=\[([\s\S]*?)\]/)[1].matchAll(/'([^']+)'/g)].map(match=>match[1])
  const ctx=vm.createContext({
   order,planRestoreChunks,selectedFile:ref(null),preview:ref(null),photos:ref({}),
   readonlySharedCount:ref(0),error:ref(''),status:ref(''),archiveIntegrity:ref(''),pending:ref(false),
   restoreCounts:ref({}),previewPhotoCount:ref(0),readonlyPhotoCount:ref(0),confirmations:0,
-  async api(path,method,payload){calls.push({path,method,payload});return {inserted:payload.items.length}},
+  async api(path,method,payload){calls.push({path,method,payload});return handle?
+   handle(path,method,payload):{inserted:payload.items.length}},
   notify(message){messages.push(message)},closeRestoreSheet(){},
   async confirmAction(){ctx.confirmations++;return true}
  })
@@ -135,10 +138,10 @@ test('component preview and confirmed restore send the same byte-bounded chunks 
  }
 })
 
-test('a single oversized record in a late dataset blocks all preview requests and identifies the record',async()=>{
+test('a single trip exceeding the database cap in a late dataset blocks all preview requests',async()=>{
  const {ctx,calls,choose}=componentFixture()
  const snapshot={format:'homeflow.portable',schemaVersion:1,records:{
-  familyProfiles:[{id:uuid(1)}],trips:[{id:uuid(2),plan_json:'界'.repeat(40000)}]
+  familyProfiles:[{id:uuid(1)}],trips:[{id:uuid(2),plan_json:'界'.repeat(Math.floor(RESTORE_TRIP_MAX_ROW_BYTES/3)+1)}]
  }}
  await choose(snapshot)
  assert.equal(calls.length,0)
@@ -154,11 +157,76 @@ test('confirmed restore rechecks every dataset before any write even if preview 
  await choose(snapshot)
  assert.ok(ctx.preview.value)
  calls.length=0
- ctx.preview.value.records.trips=[{id:uuid(2),plan_json:'界'.repeat(40000)}]
+ ctx.preview.value.records.trips=[{id:uuid(2),plan_json:'界'.repeat(Math.floor(RESTORE_TRIP_MAX_ROW_BYTES/3)+1)}]
  await ctx.restore()
  assert.equal(calls.length,0)
  assert.equal(ctx.confirmations,0)
  assert.equal(Object.keys(ctx.restoreCounts.value).length,0)
  assert.match(ctx.error.value,/trips 第 1 条/)
  assert.match(ctx.error.value,/尚未写入任何记录/)
+})
+
+test('large trips use the same single-record route during whole-backup preview and confirmed restore',async()=>{
+ const {ctx,calls,choose}=componentFixture()
+ const large={id:uuid(2),plan_json:JSON.stringify({notes:'日本語🌸"\\\n'.repeat(12000)})}
+ const snapshot={format:'homeflow.portable',schemaVersion:1,records:{
+  familyProfiles:[{id:uuid(1)}],trips:[{id:uuid(3)},large,{id:uuid(4)}],tasks:[{id:uuid(5)}]
+ }}
+ await choose(snapshot)
+ assert.equal(ctx.error.value,'')
+ assert.ok(ctx.preview.value)
+ assert.deepEqual(calls.map(call=>call.path),[
+  '/portable/restore','/portable/restore','/portable/restore-single','/portable/restore','/portable/restore'
+ ])
+ const previews=calls.slice()
+ calls.length=0
+ await ctx.restore()
+ assert.equal(ctx.error.value,'')
+ assert.equal(ctx.confirmations,1)
+ assert.equal(ctx.restoreCounts.value.trips,3)
+ for(let index=0;index<calls.length;index++){
+  assert.equal(calls[index].path,previews[index].path)
+  assert.equal(JSON.stringify(calls[index].payload.items),JSON.stringify(previews[index].payload.items))
+  assert.equal(calls[index].payload.confirm,true)
+  assert.equal(previews[index].payload.preview,true)
+ }
+ const single=calls.find(call=>call.path==='/portable/restore-single')
+ assert.equal(single.payload.items.length,1)
+ assert.ok(byteLength(single.payload)>RESTORE_MAX_BYTES)
+ assert.ok(byteLength(single.payload)<=RESTORE_SINGLE_MAX_BYTES)
+})
+
+test('large requests remain trip-only and one oversized ordinary record blocks all requests',async()=>{
+ const {ctx,calls,choose}=componentFixture()
+ await choose({format:'homeflow.portable',schemaVersion:1,records:{
+  familyProfiles:[{id:uuid(1)}],memories:[{id:uuid(2),story:'x'.repeat(RESTORE_MAX_BYTES)}]
+ }})
+ assert.equal(calls.length,0)
+ assert.equal(ctx.preview.value,null)
+ assert.match(ctx.error.value,/memories 第 1 条/)
+})
+
+test('server preflight rejects a late trip whose full row exceeds D1 before any earlier dataset writes',async()=>{
+ let writes=0
+ const db={async batch(){writes++;throw Error('preview must never write')}}
+ const {ctx,calls,choose}=componentFixture(async(path,method,payload)=>{
+  const response=await portableRoute(new Request('https://homeflow.example.test/api'+path,{
+   method,body:JSON.stringify(payload)}),db,'/api'+path,session)
+  const result=await response.json()
+  if(!response.ok)throw Error(result.error)
+  return result
+ })
+ await choose({format:'homeflow.portable',schemaVersion:1,records:{
+  familyProfiles:[{id:uuid(1),type:'person',display_name:'Earlier valid record'}],
+  trips:[{id:uuid(2),title:'Trip',budget_amount:0,status:'planning',
+   plan_json:'x'.repeat(RESTORE_TRIP_MAX_ROW_BYTES-1)}]
+ }})
+ assert.equal(calls.length,2)
+ assert.ok(calls.every(call=>call.payload.preview===true))
+ assert.equal(writes,0)
+ assert.equal(ctx.preview.value,null)
+ assert.match(ctx.error.value,/restore_trip_row_too_large/)
+ await ctx.restore()
+ assert.equal(ctx.confirmations,0)
+ assert.equal(writes,0)
 })

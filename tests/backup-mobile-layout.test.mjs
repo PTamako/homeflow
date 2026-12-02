@@ -52,9 +52,13 @@ test('essential recovery warnings remain available without flooding the main UI'
  assert.match(backup,/title:'确认恢复备份',confirmLabel:'开始恢复'/)
  assert.match(backup,/await confirmAction\(\{/)
  assert.doesNotMatch(backup,/if\(!confirm\(/)
- assert.match(backup,/await api\('\/portable\/restore','POST'/)
- assert.match(backup,/preview:true/)
- assert.match(backup,/confirm:true/)
+ const requests=[...backup.matchAll(/await api\((chunk\.single\?'\/portable\/restore-single':'\/portable\/restore'),'POST',\{\.\.\.chunk,(preview|confirm):true\}\)/g)]
+ assert.deepEqual(requests.map(match=>match[2]),['preview','confirm'])
+ assert.equal(new Set(requests.map(match=>match[1])).size,1,'preview and confirmation select the same chunk route')
+ const previewCode=backup.slice(backup.indexOf('async function chooseArchive('),backup.indexOf('async function restore()'))
+ assert.doesNotMatch(previewCode,/confirm:true|\/api\/media\/upload/,'choosing a file only previews records')
+ // The real SQLite tests cover readOnly=true, zero preview writes and
+ // idempotent confirmation on both ordinary and large single-trip routes.
 })
 
 test('backup reads legacy local photos but restores photos only to private cloud',()=>{
