@@ -26,7 +26,7 @@ test('savings UI distinguishes estimated net cash flow from actual verified depo
 
 test('hourly notifications skip registered rows and recount all persisted device states',()=>{
  assert.match(push,/alreadyRegistered\.set\(member\.user_id,await existingScheduledDedupeKeys/)
- assert.match(push,/if\(alreadyRegistered\.get\(notice\.recipientId\)\?\.has\(notice\.dedupeKey\)\)continue/)
+ assert.match(push,/if\(alreadyRegistered\.get\(notice\.recipientId\)\?\.has\(notice\.dedupeKey\)\)\{[\\s\\S]*?notice\.alertOnceKey[\\s\\S]*?continue/)
  assert.match(push,/const totals=await scheduledDeliveryTotals\(db,/)
  assert.match(push,/FROM push_subscriptions s JOIN notification_deliveries d/)
  assert.match(push,/d\.status='sent'/)
