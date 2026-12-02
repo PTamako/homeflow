@@ -1,0 +1,142 @@
+name: Explicit HomeFlow production release e1e09fa7
+# One-time release branch only, following the user's explicit approval.
+# Ordinary main pushes remain non-deploying; the regular dispatch workflow is unchanged.
+on:
+  push:
+    branches:
+      - release/homeflow-20261202-e1e09fa7
+
+permissions:
+  contents: read
+concurrency:
+  group: homeflow-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ github.event_name == 'push' && github.event.created == true && github.ref == 'refs/heads/release/homeflow-20261202-e1e09fa7' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RELEASE_SHA: "e1e09fa7a190e02d7ba284cd35d2611eef4837c3"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: "e1e09fa7a190e02d7ba284cd35d2611eef4837c3"
+          persist-credentials: false
+      - name: Require exact CI-reviewed production source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_SHA"
+          grep -Fx 'preview_urls = false' wrangler.toml
+          grep -Fx 'name = "homeflow"' wrangler.toml
+      - name: Require production deployment credentials (fail closed)
+        shell: bash
+        run: |
+          if [[ -z "${CLOUDFLARE_API_TOKEN}" || -z "${CLOUDFLARE_ACCOUNT_ID}" ]]; then
+            echo "::error::Cloudflare production credentials missing; deployment aborted"
+            exit 1
+          fi
+      # Read live counterpart sources for contract tests; NEVER redeploy an
+      # older Kakeibo Pages build or another platform from this job.
+      - name: Checkout Kakeibo contract counterpart
+        uses: actions/checkout@v5
+        with:
+          repository: PTamako/kakebo_jp
+          ref: main
+          path: .contract-kakeibo
+          persist-credentials: false
+      - name: Checkout Document Assistant execution counterpart
+        uses: actions/checkout@v5
+        with:
+          repository: PTamako/jp-document-assistant
+          ref: main
+          path: .contract-document
+          persist-credentials: false
+      - name: Checkout Study execution counterpart (current main snapshot)
+        uses: actions/checkout@v5
+        with:
+          repository: PTamako/it-study-platform
+          ref: main
+          path: .contract-study
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - name: Stamp PWA cache with the deployed commit SHA
+        run: node scripts/stamp-pwa.mjs "$RELEASE_SHA"
+      - name: Run cross-app tests and typechecked build
+        env:
+          KAKEBO_CONTRACT_ROOT: ${{ github.workspace }}/.contract-kakeibo
+        run: npm run check
+      - name: Validate complete migration manifest without touching D1
+        run: python3 scripts/check_migrations.py
+      - name: Validate production source binding graph
+        run: node scripts/release-g8-source-plan.mjs
+      # Fail before any production Worker deploy if OAuth, Service Bindings,
+      # identity, or financial Secrets are missing in the real Cloudflare account.
+      # This checks only names and target types; secret values require additional
+      # independently signed live verification.
+      - name: Require full live G8 production binding preflight
+        run: node scripts/release-g8-binding-preflight.mjs
+      - name: Revalidate live counterpart heads when other apps change during release
+        shell: bash
+        env:
+          KAKEBO_CONTRACT_ROOT: ${{ github.workspace }}/.contract-kakeibo
+        run: |
+          set -euo pipefail
+          # Recheck *after* the first full tests. A concurrent app commit is
+          # re-fetched and all cross-app tests rerun instead of deploying stale
+          # contracts or repeatedly blocking safe HomeFlow-only releases.
+          for round in 1 2 3; do
+            changed=0
+            for entry in 'kakebo_jp:.contract-kakeibo' 'jp-document-assistant:.contract-document' 'it-study-platform:.contract-study'; do
+              repo="${entry%%:*}"; dir="${entry#*:}"
+              checked="$(git -C "${dir}" rev-parse HEAD)"
+              latest="$(git ls-remote "https://github.com/PTamako/${repo}.git" refs/heads/main | cut -f1)"
+              test -n "${latest}" || { echo "::error::Cannot verify ${repo} main"; exit 1; }
+              if [[ "${checked}" != "${latest}" ]]; then
+                git -C "${dir}" fetch --no-tags --depth=1 origin main
+                git -C "${dir}" checkout --detach FETCH_HEAD
+                changed=1
+              fi
+            done
+            if [[ "${changed}" == 0 ]]; then
+              echo "All reviewed counterpart sources still match current main"
+              exit 0
+            fi
+            echo "Cross-app head advanced: repeat complete contract tests (round ${round}/3)"
+            npm run check
+            node scripts/release-g8-source-plan.mjs
+          done
+          # Last validation must never silently accept a late untested commit.
+          for entry in 'kakebo_jp:.contract-kakeibo' 'jp-document-assistant:.contract-document' 'it-study-platform:.contract-study'; do
+            repo="${entry%%:*}"; dir="${entry#*:}"
+            checked="$(git -C "${dir}" rev-parse HEAD)"
+            latest="$(git ls-remote "https://github.com/PTamako/${repo}.git" refs/heads/main | cut -f1)"
+            if [[ -z "${latest}" || "${checked}" != "${latest}" ]]; then
+              echo "::error::${repo} changed after three validation passes"
+              exit 1
+            fi
+          done
+      # HomeFlow-only release: no other platform deployed, no Preview created.
+      - name: Recheck exact main and healthy production before deploying
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_SHA"
+          curl --retry 3 --retry-delay 2 --fail --silent --show-error https://homeflow.yupan6706.workers.dev/api/health | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('ok') and d.get('environment')=='production' and d.get('database')=='ready',d"
+      - name: Deploy Production
+        run: npx wrangler deploy
+      - name: Verify Production API / health and database identity
+        run: |
+          curl --retry 4 --retry-delay 2 --fail --silent --show-error https://homeflow.yupan6706.workers.dev/api/health | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('ok') and d.get('environment')=='production' and d.get('database')=='ready',d"
+      - name: Verify the production PWA belongs to this exact release
+        run: |
+          curl --retry 4 --retry-delay 2 --fail --silent --show-error "https://homeflow.yupan6706.workers.dev/sw.js?release=${RELEASE_SHA}" | python3 -c "import os,sys; expected='homeflow-shell-v6-'+os.environ['RELEASE_SHA'][:12]; assert expected in sys.stdin.read(), 'Production PWA does not match the released commit'"
