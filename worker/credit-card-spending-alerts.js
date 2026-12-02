@@ -18,6 +18,7 @@ export function creditCardSpendingAlertEvents(item,day,hash){
  if(item.lowerEnabled&&item.amount>=item.lowerThresholdJpy){
   result.push({kind:'system',
    id:'credit-card-spending-lower-'+hash+'-'+item.periodStart+'-'+item.version,
+   alertOnceKey:'lower:'+hash+':'+item.periodStart+':'+item.version,
    dueOn:day,daysBefore:0,title:item.name+' · 消费达到下限',
    message:period+'，累计消费 '+money(item.amount)+'，已达到下限 '+money(item.lowerThresholdJpy)+'。',
    priority:'normal'})
@@ -25,6 +26,7 @@ export function creditCardSpendingAlertEvents(item,day,hash){
  if(item.upperEnabled&&item.amount>=item.upperThresholdJpy){
   result.push({kind:'system',
    id:'credit-card-spending-upper-'+hash+'-'+item.periodStart+'-'+item.version,
+   alertOnceKey:'upper:'+hash+':'+item.periodStart+':'+item.version,
    dueOn:day,daysBefore:0,title:item.name+' · 消费达到上限',
    message:period+'，累计消费 '+money(item.amount)+'，已达到上限 '+money(item.upperThresholdJpy)+'，请留意后续支出。',
    priority:'high'})
@@ -49,7 +51,13 @@ export async function loadCreditCardSpendingAlertEvents(env,member,day){
  for(const item of data.items){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(item.name))
   const hash=[...new Uint8Array(digest).slice(0,16)].map(x=>x.toString(16).padStart(2,'0')).join('')
-  result.push(...creditCardSpendingAlertEvents(item,day,hash))
+  const events=creditCardSpendingAlertEvents(item,day,hash)
+  for(const event of events){
+   const seen=await env.DB.prepare(`SELECT 1 FROM credit_card_spending_alert_deliveries
+    WHERE household_id=?1 AND recipient_user_id=?2 AND alert_key=?3`)
+    .bind(member.household_id,member.user_id,event.alertOnceKey).first()
+   if(!seen)result.push(event)
+  }
  }
  return result
 }
