@@ -26,14 +26,19 @@ export function creditCardSpendingAlertEvents(item,day){
  const result=[]
  for(const side of ['lower','upper']){
   const threshold=item[side+'ThresholdJpy']
-  if(!item[side+'Enabled']||item.amount<threshold)continue
+  const outside=side==='lower'?item.amount<threshold:item.amount>threshold
+  if(!item[side+'Enabled']||!outside)continue
   const policy=[item.alertId,item.periodStart,item.periodEnd,threshold].join(':')
   const label=side==='lower'?'下限':'上限'
+  const condition=side==='lower'?'低于':'超过'
+  // A former reached-lower marker must not consume a below-lower alert.
+  // Keep upper identities so previously delivered upper alerts stay deduped.
+  const identity=side==='lower'?'lower-below':side
   result.push({kind:'system',
-   id:'credit-card-spending-'+side+'-'+policy.replaceAll(':','-'),
-   alertOnceKey:side+':'+policy,periodEnd:item.periodEnd,
-   dueOn:day,daysBefore:0,title:item.name+' · 消费达到'+label,
-   message:period+'，累计消费 '+money(item.amount)+'，已达到'+label+' '+money(threshold)+
+   id:'credit-card-spending-'+identity+'-'+policy.replaceAll(':','-'),
+   alertOnceKey:identity+':'+policy,periodEnd:item.periodEnd,
+   dueOn:day,daysBefore:0,title:item.name+' · 消费'+condition+label,
+   message:period+'，累计消费 '+money(item.amount)+'，'+condition+label+' '+money(threshold)+
     (side==='upper'?'，请留意后续支出。':'。'),
    priority:side==='upper'?'important':'normal'})
  }
@@ -55,7 +60,7 @@ async function readStates(db,member,events){
  return states
 }
 
-export async function loadCreditCardSpendingAlertEvents(env,member,day){
+export async function loadCreditCardSpendingAlertEvents(env,member,day,onInboxChanged=()=>{}){
  if(!env.KAKEBO_LEDGER_SERVICE||!env.DB)return []
  if(!validDate(day)||!member?.user_id||!member?.household_id)return []
  const url=new URL('https://kakeibo.internal/api/internal/credit-card-spending-alerts')
@@ -84,13 +89,15 @@ export async function loadCreditCardSpendingAlertEvents(env,member,day){
  if(notices.length>1000)throw Error('credit_card_alert_inbox_limit')
  const inbox=new Map(notices.map(notice=>[notice.source_id,notice]))
  // Disabled/archived cards, corrected totals, and changed policies cannot
- // revive an old quiet-hour notice. Current-day history remains intact.
+ // revive a quiet-hour notice, even if the amount returns to range that day.
+ // Already read or delivered history remains intact.
  for(const notice of notices){
-  if(!activeIds.has(notice.source_id)&&notice.local_day<day&&!notice.read_at&&!notice.sent_devices){
-   await env.DB.prepare(`DELETE FROM notification_inbox WHERE id=?1
-    AND household_id=?2 AND recipient_user_id=?3 AND local_day<?4
+  if(!activeIds.has(notice.source_id)&&notice.local_day<=day&&!notice.read_at&&!notice.sent_devices){
+   const deleted=await env.DB.prepare(`DELETE FROM notification_inbox WHERE id=?1
+    AND household_id=?2 AND recipient_user_id=?3 AND local_day<=?4
     AND read_at IS NULL AND sent_devices=0`)
     .bind(notice.id,member.household_id,member.user_id,day).run()
+   if(Number(deleted.meta?.changes||0)>0)onInboxChanged()
   }
  }
  if(!events.length)return []
@@ -122,10 +129,11 @@ export async function loadCreditCardSpendingAlertEvents(env,member,day){
    state.inbox_registered=1
   }
   if(state&&notice&&state.triggered_on<weekBefore(day)&&notice.local_day<day&&!notice.read_at&&!notice.sent_devices){
-   await env.DB.prepare(`DELETE FROM notification_inbox WHERE id=?1
+   const deleted=await env.DB.prepare(`DELETE FROM notification_inbox WHERE id=?1
     AND household_id=?2 AND recipient_user_id=?3 AND local_day<?4
     AND read_at IS NULL AND sent_devices=0`)
     .bind(notice.id,member.household_id,member.user_id,day).run()
+   if(Number(deleted.meta?.changes||0)>0)onInboxChanged()
   }
   if(!state||!validDate(state.triggered_on)||state.triggered_on>day||state.triggered_on<weekBefore(day))continue
   if(notice?.read_at)continue

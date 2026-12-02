@@ -10,7 +10,7 @@ import {reminderDeliveryKey} from '../worker/reminders.js'
 
 const owner={user_id:'11111111-1111-4111-8111-111111111111',household_id:'home'}
 const spouse='22222222-2222-4222-8222-222222222222'
-const item={alertId:'a'.repeat(32),name:'楽天カード',version:2,amount:125000,
+const item={alertId:'a'.repeat(32),name:'楽天カード',version:2,amount:50000,
  periodStart:'2026-10-11',periodEnd:'2027-10-10',lowerEnabled:true,lowerThresholdJpy:100000,
  upperEnabled:true,upperThresholdJpy:300000}
 const day='2026-12-02'
@@ -95,13 +95,35 @@ async function register(f,event,localDay=day){
  return {notice,...await ensureCreditCardSpendingNotification(f.env.DB,notice)}
 }
 
-test('independent inclusive thresholds use stable per-card, per-policy annual identities',()=>{
- assert.equal(creditCardSpendingAlertEvents({...item,amount:99999},day).length,0)
- const low=creditCardSpendingAlertEvents({...item,amount:100000},day)[0]
- assert.match(low.id,/credit-card-spending-lower-/)
- const both=creditCardSpendingAlertEvents({...item,amount:300000},day)
- assert.equal(both.length,2)
- assert.equal(both[1].priority,'important')
+test('only strictly outside-range amounts alert; equality and the entire range are silent',()=>{
+ for(const amount of [100000,100001,125000,299999,300000])
+  assert.deepEqual(creditCardSpendingAlertEvents({...item,amount},day),[],String(amount))
+ for(const amount of [0,99999]){
+  const events=creditCardSpendingAlertEvents({...item,amount},day)
+  assert.equal(events.length,1)
+  assert.match(events[0].title,/消费低于下限/)
+  assert.match(events[0].message,/低于下限 ¥100,000/)
+  assert.equal(events[0].priority,'normal')
+ }
+ const high=creditCardSpendingAlertEvents({...item,amount:300001},day)
+ assert.equal(high.length,1)
+ assert.match(high[0].title,/消费超过上限/)
+ assert.match(high[0].message,/超过上限 ¥300,000/)
+ assert.equal(high[0].priority,'important')
+ assert.deepEqual(creditCardSpendingAlertEvents({...item,lowerEnabled:false},day),[])
+ assert.deepEqual(creditCardSpendingAlertEvents({...item,upperEnabled:false,amount:300001},day),[])
+ assert.equal(creditCardSpendingAlertEvents({...item,upperEnabled:false},day).length,1)
+ assert.equal(creditCardSpendingAlertEvents({...item,lowerEnabled:false,amount:300001},day).length,1)
+ for(const [amount,expected] of [[99,1],[100,0],[101,0],[299999,0],[300000,0],[300001,1]])
+  assert.equal(creditCardSpendingAlertEvents({...item,lowerThresholdJpy:100,amount},day).length,expected)
+})
+test('outside-range alerts retain stable per-card, per-policy annual identities',()=>{
+ const low=creditCardSpendingAlertEvents(item,day)[0]
+ assert.match(low.id,/credit-card-spending-lower-below-/)
+ assert.match(low.alertOnceKey,/^lower-below:/)
+ const high=creditCardSpendingAlertEvents({...item,amount:300001},day)[0]
+ assert.match(high.id,/credit-card-spending-upper-/)
+ assert.match(high.alertOnceKey,/^upper:/)
  const renamed=creditCardSpendingAlertEvents({...item,name:'Renamed',version:99,upperThresholdJpy:350000},day)[0]
  assert.equal(renamed.alertOnceKey,low.alertOnceKey)
  assert.equal(renamed.id,low.id)
@@ -141,6 +163,69 @@ test('private loader scopes by owner and reserves one identity under concurrent 
  assert.deepEqual(await loadCreditCardSpendingAlertEvents(f.env,{...owner,user_id:spouse},day),[])
  assert.equal(f.read()[0].recipient_user_id,owner.user_id)
  assert.ok(f.calls.every(call=>call.method==='GET'))
+})
+test('legacy lower milestones cannot suppress below-lower alerts; upper delivery markers remain effective',async t=>{
+ const f=fixture(t)
+ const policy=[item.alertId,item.periodStart,item.periodEnd,item.lowerThresholdJpy].join(':')
+ const oldSource='credit-card-spending-lower-'+policy.replaceAll(':','-')
+ f.sqlite.prepare(`INSERT INTO credit_card_spending_alert_deliveries
+  (household_id,recipient_user_id,alert_key,triggered_on,period_end,inbox_registered)
+  VALUES(?,?,?,?,?,1)`).run(owner.household_id,owner.user_id,'lower:'+policy,day,item.periodEnd)
+ f.sqlite.prepare(`INSERT INTO notification_inbox
+  (id,household_id,recipient_user_id,kind,source_id,title,delivery_status,local_day,dedupe_key)
+  VALUES(?,?,?,'system',?,'old lower milestone','quiet',?,?)`)
+  .run('legacy-lower',owner.household_id,owner.user_id,oldSource,day,'scheduled:system:'+oldSource)
+ const events=await loadCreditCardSpendingAlertEvents(f.env,owner,day)
+ assert.equal(events.length,1)
+ assert.match(events[0].alertOnceKey,/^lower-below:/)
+ assert.equal(f.read().length,0,'old pending lower milestone is cancelled on the same day')
+ await register(f,events[0])
+ await register(f,(await loadCreditCardSpendingAlertEvents(f.env,owner,day))[0])
+ assert.equal(f.read().length,1,'new condition still registers only once')
+ f.config.items[0].amount=300001
+ const upper=creditCardSpendingAlertEvents(f.config.items[0],day)[0]
+ f.sqlite.prepare(`INSERT INTO credit_card_spending_alert_deliveries
+  (household_id,recipient_user_id,alert_key,triggered_on,period_end,inbox_registered)
+  VALUES(?,?,?,?,?,1)`).run(owner.household_id,owner.user_id,upper.alertOnceKey,day,item.periodEnd)
+ assert.deepEqual(await loadCreditCardSpendingAlertEvents(f.env,owner,day),[],
+  'already delivered upper threshold does not alert again after deployment')
+})
+test('same-day queued alerts are cancelled before Push when spend returns to either boundary or inside range',async t=>{
+ for(const [initial,corrected] of [[50000,100000],[50000,125000],[300001,300000],[300001,125000]]){
+  await t.test(initial+' to '+corrected,async t=>{
+   const f=fixture(t)
+   f.config.items[0].amount=initial
+   await addPush(f)
+   f.quiet(0,10)
+   let pushes=0
+   t.mock.method(globalThis,'fetch',async()=>{pushes++;return new Response(null,{status:201})})
+   assert.equal((await runPushSchedule(f.env,instant(day,8))).sent,0)
+   assert.equal(f.read().length,1)
+   f.config.items[0].amount=corrected
+   const correctedSchedule=await runPushSchedule(f.env,instant(day,10))
+   assert.equal(correctedSchedule.sent,0)
+   assert.deepEqual(correctedSchedule.changedHouseholds,[owner.household_id],
+    'cancelling the last pending alert refreshes the current inbox and badge')
+   assert.equal(f.read().length,0)
+   assert.equal((await runPushSchedule(f.env,instant(day,12))).sent,0)
+   assert.equal(pushes,0)
+  })
+ }
+})
+test('returning to range preserves already read or delivered same-day notification history',async t=>{
+ for(const status of ['read','sent']){
+  await t.test(status,async t=>{
+   const f=fixture(t)
+   const [event]=await loadCreditCardSpendingAlertEvents(f.env,owner,day)
+   await register(f,event)
+   if(status==='read')f.sqlite.exec("UPDATE notification_inbox SET read_at='2026-12-02 01:00:00'")
+   else f.sqlite.exec("UPDATE notification_inbox SET sent_devices=1,delivery_status='sent'")
+   const before=f.read()[0]
+   f.config.items[0].amount=125000
+   assert.deepEqual(await loadCreditCardSpendingAlertEvents(f.env,owner,day),[])
+   assert.deepEqual(f.read(),[before])
+  })
+ }
 })
 test('interrupted inbox registration retries the same event even on the next day',async t=>{
  const f=fixture(t)
@@ -231,7 +316,7 @@ test('read, disabled, corrected and replaced policies cannot revive a quiet-hour
    const oldId=f.read()[0].id
    if(kind==='read')f.sqlite.exec("UPDATE notification_inbox SET read_at='2026-12-02 14:00:00'")
    if(kind==='disabled')f.config.items=[]
-   if(kind==='corrected')f.config.items[0].amount=50000
+   if(kind==='corrected')f.config.items[0].amount=125000
    if(kind==='replaced')f.config.items[0].lowerThresholdJpy=120000
    await runPushSchedule(f.env,instant('2026-12-03',10))
    await purgeOldNotifications(f.env.DB,instant('2026-12-03',10))

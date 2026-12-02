@@ -459,7 +459,8 @@ export async function runPushSchedule(env,now=Date.now()){
       console.warn('homeflow_personal_wallet_alerts_unavailable')
       return []
     })
-    const creditCardEvents=await loadCreditCardSpendingAlertEvents(env,member,day).catch(()=>{
+    const creditCardEvents=await loadCreditCardSpendingAlertEvents(env,member,day,
+      ()=>changedHouseholds.add(member.household_id)).catch(()=>{
       console.warn('homeflow_credit_card_spending_alerts_unavailable')
       return []
     })
