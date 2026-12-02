@@ -1,0 +1,30 @@
+name: Four production D1 and R2 encrypted isolated restore rehearsal
+on:
+  push:
+    branches: [audit/20261202-encrypted-restore-rehearsal]
+    paths:
+      - '.github/workflows/one-time-encrypted-restore-rehearsal-20261202.yml'
+      - 'scripts/one-time-encrypted-restore-rehearsal-20261202.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: four-app-encrypted-isolated-restore-20261202
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Syntax validation without secrets
+        run: node --check scripts/one-time-encrypted-restore-rehearsal-20261202.mjs
+      - name: Read-only private snapshot encryption and isolated recovery (no artifacts)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set +x
+          umask 077
+          node scripts/one-time-encrypted-restore-rehearsal-20261202.mjs
