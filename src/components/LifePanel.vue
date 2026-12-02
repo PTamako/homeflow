@@ -51,7 +51,6 @@ type PlanType='all'|'routine'|'unscheduled'|'shopping'|'wish'|'goal'|'trip'
 const planType=ref<PlanType>('all')
 type ReminderKind='task'|'routine'|'shopping'|'trip'
 const reminderTarget=ref<{kind:ReminderKind;id:string}|null>(null)
-const expandedTaskMenu=ref<string|null>(null)
 const routineAssignTarget=ref<{id:string;title:string;periodOn:string;reminderOnly:boolean}|null>(null)
 const routineAssignMember=ref(''),routineAssignSecond=ref(''),routineAssignBonus=ref<string|number>(''),routineAssignBusy=ref(false),routineAssignError=ref('')
 function assignedMembers(a:Row|null|undefined,primary:string|null|undefined){
@@ -89,7 +88,7 @@ async function openRoutineAssignment(r:Row){
  const periodOn=routineAssignmentPeriod(r)
  if(!periodOn||r.visibility!=='household'||!canEdit(r))return
  routineAssignTarget.value={id:r.id,title:r.title,periodOn,reminderOnly:r.reminder_only===1}
- routineAssignMember.value='';routineAssignSecond.value='';routineAssignBonus.value='';routineAssignError.value='';expandedTaskMenu.value=null
+ routineAssignMember.value='';routineAssignSecond.value='';routineAssignBonus.value='';routineAssignError.value=''
  try{
   const result=await api('/routines/'+r.id+'/assignment?on='+encodeURIComponent(periodOn))
   if(routineAssignTarget.value?.id!==r.id)return
@@ -151,7 +150,6 @@ function openTaskPush(kind:'task'|'routine'|'shopping',item:Row){
  if(pushTarget.value===key){pushTarget.value='';pushMessage.value=''}
  else {pushTarget.value=key;pushMessage.value=''}
  pushError.value=''
- expandedTaskMenu.value=null
 }
 function closeTaskPush(){
  if(pushBusyId.value)return
@@ -194,10 +192,48 @@ async function notifyHandler(kind:'task'|'routine'|'shopping',item:Row){
   notify(pushError.value,'error')
  }finally{pushBusyId.value=''}
 }
-function toggleTaskMenu(key:string){
- // A row never exposes both swipe edit/delete and the contextual menu.
- activeSwipeId.value=''
- expandedTaskMenu.value=expandedTaskMenu.value===key?null:key
+type DetailAction={key:string;label:string;disabled?:boolean}
+function routineSwipeActions(r:Row):DetailAction[]{
+ const actions:DetailAction[]=[]
+ if(canEdit(r)&&r.visibility==='household'&&routineAssignmentPeriod(r)>=today())actions.push({key:'assign',label:'指派本期'})
+ actions.push({key:'reminder',label:'提醒设置'})
+ const assignee=r.currentAssignment?.assigneeUserId||r.nextAssignment?.assigneeUserId||r.assigned_to
+ if(canEdit(r)&&r.visibility==='household'&&assignee&&assignee!==props.userId)actions.push({key:'notify',label:'通知处理人',disabled:!!pushBusyId.value})
+ if(r.currentPeriodOn&&r.currentStatus==='pending')actions.push({key:'skip',label:'跳过本期',disabled:busy.value})
+ return actions
+}
+function taskSwipeActions(t:Row):DetailAction[]{
+ const actions:DetailAction[]=[]
+ if(planScope.value==='active'&&t.dueOn)actions.push({key:'reminder',label:'提醒设置'})
+ if(planScope.value==='active'&&canEdit(t)&&t.visibility==='household'&&t.assigneeUserId&&t.assigneeUserId!==props.userId&&!t.completedAt)actions.push({key:'notify',label:'通知处理人',disabled:!!pushBusyId.value})
+ return actions
+}
+function shoppingSwipeActions(s:Row):DetailAction[]{
+ const actions:DetailAction[]=[]
+ if(planScope.value==='active'&&!s.completed_at&&s.due_on)actions.push({key:'reminder',label:'提醒设置'})
+ if(planScope.value==='active'&&canEdit(s)&&s.visibility==='household'&&s.assigned_to&&[s.assigned_to,s.second_assignee_user_id].some(id=>id&&id!==props.userId)&&!s.completed_at)actions.push({key:'notify',label:'通知处理人',disabled:!!pushBusyId.value})
+ return actions
+}
+function wishSwipeActions(w:Row):DetailAction[]{
+ const actions:DetailAction[]=[]
+ if(canEdit(w)&&w.status!=='cancelled'&&(!linkedGoal(w)||props.isOwner))actions.push({key:'finish',label:w.status==='completed'?'撤销完成':'确认实现',disabled:busy.value})
+ if(linkedGoal(w))actions.push({key:'goal',label:'关联储值'})
+ if(canEdit(w)&&w.status==='completed')actions.push({key:'memory',label:'记录回忆',disabled:busy.value})
+ return actions
+}
+function tripSwipeActions(t:Row):DetailAction[]{
+ return canEdit(t)&&t.status==='completed'?[{key:'memory',label:'记录回忆',disabled:busy.value}]:[]
+}
+function handleDetailSwipe(kind:'routine'|'task'|'shopping'|'wish'|'trip',row:Row,key:string){
+ const actions=kind==='routine'?routineSwipeActions(row):kind==='task'?taskSwipeActions(row):kind==='shopping'?shoppingSwipeActions(row):kind==='wish'?wishSwipeActions(row):tripSwipeActions(row)
+ if(!actions.some(action=>action.key===key&&!action.disabled))return
+ if(key==='reminder'&&(kind==='routine'||kind==='task'||kind==='shopping'))toggleReminderEditor(kind,row.id)
+ else if(key==='notify'&&(kind==='routine'||kind==='task'||kind==='shopping'))openTaskPush(kind,row)
+ else if(kind==='routine'&&key==='assign')void openRoutineAssignment(row)
+ else if(kind==='routine'&&key==='skip')void completeCurrentRoutine(row,'skipped')
+ else if(kind==='wish'&&key==='finish')void finishWish(row)
+ else if(kind==='wish'&&key==='goal')emit('openPlans','goal',linkedGoal(row)?.id)
+ else if((kind==='wish'||kind==='trip')&&key==='memory')startPlanMemory(kind,row)
 }
 function toggleReminderEditor(kind:ReminderKind,id:string){
  const old=reminderTarget.value
@@ -214,7 +250,6 @@ function planRequestKinds(type:PlanType){
 }
 function selectPlanType(type:PlanType){
  if(type===planType.value)return
- expandedTaskMenu.value=null
  activeSwipeId.value=''
  planType.value=type
  if(type==='unscheduled')planScope.value='active'
@@ -1624,7 +1659,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
             <div v-for="r in [entry.item]" :key="r.id"
               :id="'plan-item-'+r.id" class="plan-task-item" data-swipe-item :class="{'focused-plan-entry':isFocused(r)}">
               <SwipeActions :id="r.id" scope="routines" :allow-edit="canEdit(r)" :allow-delete="canEdit(r)"
-                @open="expandedTaskMenu=null" @edit="edit('routines',r)" @delete="removeItem('routines',r)">
+                :extra-actions="routineSwipeActions(r)" @action="handleDetailSwipe('routine',r,$event)" @edit="edit('routines',r)" @delete="removeItem('routines',r)">
                 <div class="routine-compact">
                   <div class="plan-task-head">
                     <b class="detail-name">{{ r.title }}</b>
@@ -1640,13 +1675,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
                   </div>
                   <div class="routine-description-row">
                     <small class="routine-meta">{{ routineLabel(r) }}<template v-if="profileName(r.subject_profile_id)"> · {{ profileName(r.subject_profile_id) }}</template><template v-if="r.health_record_type"> · 完成后记护理</template><template v-if="r.currentAssignment?.bonusPoints||r.nextAssignment?.bonusPoints"> · 本期额外 {{ r.currentAssignment?.bonusPoints||r.nextAssignment?.bonusPoints }} 分</template></small>
-                      <button type="button" class="routine-more-trigger"
-                        :aria-label="'更多操作：'+r.title"
-                        :aria-expanded="expandedTaskMenu==='routine:'+r.id"
-                        :aria-controls="'routine-actions-'+r.id"
-                        @click.stop="toggleTaskMenu('routine:'+r.id)">
-                        <AppIcon name="ellipsis" :size="19"/>
-                      </button>
+                      
                   </div>
                   <small class="once-task-identity routine-meta">
                     <span>发起人：{{ memberName(r.created_by) }}</span>
@@ -1663,19 +1692,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
                   </div>
                 </div>
               </SwipeActions>
-              <div v-if="expandedTaskMenu==='routine:'+r.id" :id="'routine-actions-'+r.id"
-                class="routine-inline-actions" role="group" :aria-label="'操作：'+r.title"
-                @keydown.esc.stop="expandedTaskMenu=null">
-                <button v-if="canEdit(r)&&r.visibility==='household'&&routineAssignmentPeriod(r)>=today()"
-                  type="button" @click="openRoutineAssignment(r)">指派本期</button>
-                <button type="button" @click="expandedTaskMenu=null;toggleReminderEditor('routine',r.id)">提醒设置</button>
-                <button v-if="canEdit(r)&&r.visibility==='household'&&
-                  (r.currentAssignment?.assigneeUserId||r.nextAssignment?.assigneeUserId||r.assigned_to)&&
-                  (r.currentAssignment?.assigneeUserId||r.nextAssignment?.assigneeUserId||r.assigned_to)!==props.userId" type="button"
-                  :disabled="!!pushBusyId" @click="openTaskPush('routine',r)">{{ pushBusyId===r.id?'发送中…':'通知处理人' }}</button>
-                <button v-if="r.currentPeriodOn&&r.currentStatus==='pending'" type="button"
-                  :disabled="busy" @click="expandedTaskMenu=null;completeCurrentRoutine(r,'skipped')">跳过本期</button>
-              </div>
+              
               <EditBottomSheet v-if="pushTarget==='routine:'+r.id" title="通知处理人" :close-disabled="!!pushBusyId" @close="closeTaskPush">
 <form class="task-push-form" @submit.prevent="notifyHandler('routine',r)">
                 <label>给 {{ assignedMembers(r.currentAssignment||r.nextAssignment,r.assigned_to).map(memberName).join('、')||'未指派' }} 留言（可选）
@@ -1736,7 +1753,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
           <div v-for="t in [entry.item]" :key="t.id" :id="'plan-item-'+t.id"
             class="plan-task-item" data-swipe-item :class="{'focused-plan-entry':isFocused(t)}">
             <SwipeActions :id="t.id" scope="one-time-plans" :allow-edit="canEdit(t)" :allow-delete="canEdit(t)"
-              @open="expandedTaskMenu=null" @edit="editOnce(t)" @delete="deleteOnce(t)">
+              :extra-actions="taskSwipeActions(t)" @action="handleDetailSwipe('task',t,$event)" @edit="editOnce(t)" @delete="deleteOnce(t)">
               <div class="life-row" :class="{'detail-completed':!!t.completedAt}">
                 <div class="life-details">
                   <div class="plan-task-head">
@@ -1752,13 +1769,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
                     <small class="once-task-summary">一次性任务 · {{ t.dueOn||'无截止日期' }}
                       <template v-if="profileName(t.subjectProfileId)"> · {{ profileName(t.subjectProfileId) }}</template>
                     </small>
-                      <button v-if="planScope==='active'&&(!!t.dueOn||(canEdit(t)&&t.visibility==='household'&&t.assigneeUserId&&t.assigneeUserId!==props.userId))" type="button" class="routine-more-trigger"
-                        :aria-label="'更多操作：'+t.title"
-                        :aria-expanded="expandedTaskMenu==='task:'+t.id"
-                        :aria-controls="'task-actions-'+t.id"
-                        @click.stop="toggleTaskMenu('task:'+t.id)">
-                        <AppIcon name="ellipsis" :size="19"/>
-                      </button>
+                      
                   </div>
                   <small class="once-task-identity">
                     <span>发起人：{{ memberName(t.creatorUserId) }}</span>
@@ -1782,14 +1793,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
                 :disabled="busy" @click="undoOnce(t)">撤销</button>
             </div>
             </SwipeActions>
-            <div v-if="expandedTaskMenu==='task:'+t.id" :id="'task-actions-'+t.id"
-              class="routine-inline-actions" role="group" :aria-label="'操作：'+t.title"
-              @keydown.esc.stop="expandedTaskMenu=null">
-              <button v-if="planScope==='active'&&t.dueOn" type="button"
-                @click="expandedTaskMenu=null;toggleReminderEditor('task',t.id)">提醒设置</button>
-              <button v-if="canEdit(t)&&t.visibility==='household'&&t.assigneeUserId&&t.assigneeUserId!==props.userId&&!t.completedAt" type="button"
-                :disabled="!!pushBusyId" @click="openTaskPush('task',t)">{{ pushBusyId===t.id?'发送中…':'通知处理人' }}</button>
-            </div>
+            
             <EditBottomSheet v-if="pushTarget==='task:'+t.id" title="通知处理人" :close-disabled="!!pushBusyId" @close="closeTaskPush">
 <form class="task-push-form" @submit.prevent="notifyHandler('task',t)">
               <label>给 {{ [t.assigneeUserId,t.secondAssigneeUserId].filter(Boolean).map(memberName).join('、')||'未指派' }} 留言（可选）
@@ -1876,37 +1880,18 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
           <template v-for="w in items" :key="w.id">
             <div :id="'plan-item-'+w.id" :class="{'focused-plan-entry':isFocused(w)}">
             <SwipeActions :id="w.id" scope="wishes" :allow-edit="canEdit(w)" :allow-delete="canEdit(w)"
-              @open="expandedTaskMenu=null" @edit="edit('wishes',w)" @delete="removeItem('wishes',w)">
+              :extra-actions="wishSwipeActions(w)" @action="handleDetailSwipe('wish',w,$event)" @edit="edit('wishes',w)" @delete="removeItem('wishes',w)">
               <div class="life-row" :class="{'detail-completed':w.status==='completed'||w.status==='cancelled'}">
                 <div class="life-details"><b class="detail-name">{{ w.title }}</b><small>{{ wishTypeLabel(w.wish_type) }} · <StatusBadge :code="w.status" /><template v-if="w.target_on"> · {{ w.target_on }}</template></small>
                   <small v-if="linkedGoal(w)"><StatusBadge code="linked" /> 储值计划：{{ linkedGoal(w)?.title }}</small></div>
                 <div class="wish-row-actions">
                   <button v-if="w.wish_type==='trip'&&w.status!=='completed'"
                     type="button" class="life-link" @click="convertWish(w)">计划</button>
-                  <button v-if="(canEdit(w)&&w.status!=='cancelled')||!!linkedGoal(w)"
-                    type="button" class="routine-more-trigger"
-                    :aria-label="'更多操作：'+w.title"
-                    :aria-expanded="expandedTaskMenu==='wish:'+w.id"
-                    :aria-controls="'wish-actions-'+w.id"
-                    @click.stop="toggleTaskMenu('wish:'+w.id)">
-                    <AppIcon name="ellipsis" :size="19"/>
-                  </button>
+                  
                 </div>
               </div>
             </SwipeActions>
-            <div v-if="expandedTaskMenu==='wish:'+w.id"
-              :id="'wish-actions-'+w.id"
-              class="routine-inline-actions plan-action-strip" role="group" :aria-label="'操作：'+w.title"
-              @keydown.esc.stop="expandedTaskMenu=null">
-              <button v-if="canEdit(w)&&w.status!=='cancelled'&&(!linkedGoal(w)||isOwner)"
-                type="button" class="life-link" :disabled="busy" @click="finishWish(w)">
-                {{ w.status==='completed'?'撤销心愿完成':'确认心愿已实现' }}</button>
-              <button v-if="linkedGoal(w)" type="button" class="life-link"
-                @click="emit('openPlans','goal',linkedGoal(w)?.id)">查看关联储值</button>
-              <button v-if="canEdit(w)&&w.status==='completed'" type="button"
-                class="life-link" :disabled="busy" @click="expandedTaskMenu=null;startPlanMemory('wish',w)">记录心愿回忆</button>
-              <small v-if="linkedGoal(w)">储值达标后可完成心愿</small>
-            </div>
+            <small v-if="linkedGoal(w)" class="life-caption">储值达标后可完成心愿</small>
             <EditBottomSheet v-if="planMemoryDraft?.kind==='wish'&&planMemoryDraft.id===w.id" title="记录心愿回忆" :close-disabled="busy" @close="planMemoryDraft=null">
 <form
               class="life-form plan-memory-form" @submit.prevent="savePlanMemory">
@@ -2027,7 +2012,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
           <template v-for="s in visibleShopping" :key="s.id">
             <div :id="'plan-item-'+s.id" class="shopping-plan-entry" :class="{'focused-plan-entry':isFocused(s)}">
             <SwipeActions :id="s.id" scope="shopping" :allow-edit="canEdit(s)" :allow-delete="canEdit(s)"
-              @open="expandedTaskMenu=null" @edit="edit('shopping',s)" @delete="removeItem('shopping',s)">
+              :extra-actions="shoppingSwipeActions(s)" @action="handleDetailSwipe('shopping',s,$event)" @edit="edit('shopping',s)" @delete="removeItem('shopping',s)">
               <div class="life-row shopping-line" :class="{'detail-completed':!!s.completed_at}">
                 <div class="shopping-check">
                   <div class="shopping-plan-content">
@@ -2046,16 +2031,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
                     </div>
                     <div class="shopping-meta-row">
                       <small class="shopping-plan-date">{{ s.due_on?'计划日期：'+s.due_on:'待安排' }}</small>
-                      <button v-if="planScope==='active'&&!s.completed_at&&(!!s.due_on||
-                        (canEdit(s)&&s.visibility==='household'&&s.assigned_to&&
-                           [s.assigned_to,s.second_assignee_user_id].some(id=>id!==props.userId)))"
-                        type="button" class="routine-more-trigger shopping-more-trigger"
-                        :aria-label="'更多操作：'+s.title"
-                        :aria-expanded="expandedTaskMenu==='shopping:'+s.id"
-                        :aria-controls="'shopping-actions-'+s.id"
-                        @click.stop="toggleTaskMenu('shopping:'+s.id)">
-                        <AppIcon name="ellipsis" :size="19"/>
-                      </button>
+                      
                     </div>
                     <div class="shopping-handler-row">
                       <small class="shopping-assignees" :title="'处理人：'+([s.assigned_to,s.second_assignee_user_id].filter(Boolean).map(memberName).join('、')||'未指派')">处理人：{{ [s.assigned_to,s.second_assignee_user_id].filter(Boolean).map(memberName).join('、')||'未指派' }}</small>
@@ -2069,15 +2045,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
                 </div>
               </div>
             </SwipeActions>
-            <div v-if="expandedTaskMenu==='shopping:'+s.id" :id="'shopping-actions-'+s.id"
-              class="routine-inline-actions shopping-inline-actions" role="group" :aria-label="'操作：'+s.title"
-              @keydown.esc.stop="expandedTaskMenu=null">
-              <button v-if="planScope==='active'&&s.due_on" type="button"
-                @click="expandedTaskMenu=null;toggleReminderEditor('shopping',s.id)">提醒设置</button>
-              <button v-if="canEdit(s)&&s.visibility==='household'&&s.assigned_to&&
-                  [s.assigned_to,s.second_assignee_user_id].some(id=>id&&id!==props.userId)&&!s.completed_at"
-                type="button" :disabled="!!pushBusyId" @click="openTaskPush('shopping',s)">通知处理人</button>
-            </div>
+            
             <EditBottomSheet v-if="pushTarget==='shopping:'+s.id" title="通知处理人" :close-disabled="!!pushBusyId" @close="closeTaskPush">
 <form class="task-push-form"
               @submit.prevent="notifyHandler('shopping',s)">
@@ -2117,7 +2085,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
           <template v-for="t in trips" :key="t.id">
             <div :id="'plan-item-'+t.id" :class="{'focused-plan-entry':isFocused(t)}">
             <SwipeActions :id="t.id" scope="trips" :allow-edit="canEdit(t)" :allow-delete="canEdit(t)"
-              @open="expandedTaskMenu=null" @edit="edit('trips',t)" @delete="removeItem('trips',t)">
+              :extra-actions="tripSwipeActions(t)" @action="handleDetailSwipe('trip',t,$event)" @edit="edit('trips',t)" @delete="removeItem('trips',t)">
               <div class="life-row trip-plan-row" :class="{'detail-completed':t.status==='completed'||t.status==='cancelled'}">
                 <div class="life-details">
                   <div class="trip-title-row">
@@ -2132,25 +2100,12 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
                     <button type="button" class="life-link" @click.stop="selectTrip(t.id)">行程</button>
                     <button v-if="isOwner||t.visibility==='household'" type="button" class="life-link trip-finance-trigger"
                       @click.stop="toggleFinance('trip',t.id)">费用</button>
-                    <button v-if="canEdit(t)&&t.status==='completed'"
-                      type="button" class="routine-more-trigger"
-                      :aria-label="'更多操作：'+t.title"
-                      :aria-expanded="expandedTaskMenu==='trip:'+t.id"
-                      :aria-controls="'trip-actions-'+t.id"
-                      @click.stop="toggleTaskMenu('trip:'+t.id)">
-                      <AppIcon name="ellipsis" :size="19"/>
-                    </button>
+                    
                   </div>
                 </div>
               </div>
             </SwipeActions>
-            <div v-if="expandedTaskMenu==='trip:'+t.id&&canEdit(t)&&t.status==='completed'"
-              :id="'trip-actions-'+t.id"
-              class="trip-inline-actions" role="group" :aria-label="'操作：'+t.title"
-              @keydown.esc.stop="expandedTaskMenu=null">
-              <button type="button" class="life-link" :disabled="busy"
-                @click="expandedTaskMenu=null;startPlanMemory('trip',t)">记录旅行回忆</button>
-            </div>
+            
             <EditBottomSheet v-if="planMemoryDraft?.kind==='trip'&&planMemoryDraft.id===t.id" title="记录旅行回忆" :close-disabled="busy" @close="planMemoryDraft=null">
 <form
               class="life-form plan-memory-form" @submit.prevent="savePlanMemory">
@@ -2507,8 +2462,6 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
   background:#43866a;color:#fff;padding:8px 10px;font-size:12px;white-space:nowrap}
 .focused-plan-entry{background:#f7fbf8;border-radius:8px;padding:2px 9px;
   box-shadow:inset 3px 0 0 #72aa88;scroll-margin-top:176px}
-.plan-action-strip{display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:8px 0}
-.plan-action-strip small{font-size:11px;color:#668776}
 .life-return{display:block;margin:10px 0 12px;background:#eaf3ec;color:#397e59}
 .plan-filter-tabs{display:flex;gap:6px;overflow-x:auto;padding:0 0 11px;scrollbar-width:none}
 .plan-filter-tabs button{border:1px solid #d8e6dc;background:#fff;color:#648171;border-radius:999px;
@@ -2519,8 +2472,6 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
 .trip-import-trigger{background:#edf5ef;color:#397e5f;border:1px solid #d4e6d9;border-radius:9px;padding:8px 11px;font-size:12px;font-weight:650;min-height:44px;white-space:nowrap}
 .trip-card-actions,.wish-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex:none;flex-wrap:wrap}
 .trip-card-actions .life-link{min-height:44px;white-space:nowrap}
-.trip-card-actions .routine-more-trigger{width:44px;height:44px}
-.trip-inline-actions{display:flex;gap:6px;padding:5px 0 8px}
 .trip-summary{display:grid;gap:6px;padding:12px;background:#f1f6f1;border-radius:12px}
 .trip-tabs{position:sticky;top:0;z-index:4;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:#fff;padding:5px 0 10px}
 .trip-tabs button{min-width:0;min-height:44px;border:1px solid #dce6dc;border-radius:9px;background:#f6f9f6;color:#45634f;font-weight:650}
@@ -2540,7 +2491,6 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
 .trip-detail-row:has(.trip-expand){display:block}
 .trip-day :deep(.swipe-row){border-radius:8px}
 .trip-day :deep(.swipe-content){background:#fff}
-.trip-day :deep(.swipe-trigger){top:50%;transform:translateY(-50%)}
 .trip-day :deep(.swipe-actions button){display:grid;place-items:center;flex:0 0 72px;min-height:0}
 .trip-progress{display:grid;grid-template-columns:1fr auto;gap:6px;margin:10px 0 12px;color:#506e5b;font-size:12px}
 .trip-progress-track{grid-column:1/-1;height:6px;background:#dfe9dd;border-radius:10px;overflow:hidden}
@@ -2575,15 +2525,6 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
 .plan-tasks-card .plan-task-next{white-space:normal;min-width:0;flex:1}
 .routine-text-action{border:0;background:transparent;color:#397f5f;font-size:12px;font-weight:650;flex:none;padding:6px 4px;min-height:32px}
 .routine-text-action:disabled{opacity:.5}
-.routine-more-trigger{display:grid;place-items:center;flex:none;width:36px;height:36px;
-  padding:0;border:0;border-radius:9px;background:transparent;color:#829c8c;cursor:pointer}
-.routine-more-trigger[aria-expanded="true"]{background:#edf5ee;color:#397e5f}
-.routine-more-trigger:focus-visible{outline:2px solid #43866a;outline-offset:1px}
-.routine-inline-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;
-  margin:4px 0 7px;padding:10px 0 3px;border-top:1px dashed #e5ece6}
-.routine-inline-actions button{border:0;border-radius:9px;background:#eff5f0;
-  color:#476d57;font-size:12px;min-height:36px;padding:8px 12px;font-weight:600}
-.routine-inline-actions button:disabled{opacity:.45}
 .routine-state{flex:none}
 .routine-struck{text-decoration:line-through;color:#9ca99f}
 .routine-history-row{display:grid;gap:5px}
@@ -2709,12 +2650,10 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
 .detail-completed small{color:#a1aea5}
 .shopping-check{display:flex;align-items:center;gap:9px;flex:1;min-width:0}
 .shopping-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;flex:none;max-width:53%}
-.shopping-row-actions .routine-more-trigger{flex:none}
 /* Keep shopping rows as one continuous item with a single solid separator. */
 .shopping-plan-entry{min-width:0;border-bottom:1px solid #e5ece6}
 .shopping-plan-entry:last-of-type{border-bottom:0}
 .shopping-plan-entry .shopping-line{border-bottom:0}
-.shopping-plan-entry .shopping-inline-actions{border-top:0;margin:0;padding:0 0 11px}
 @media(max-width:440px){.shopping-row-actions{max-width:49%}.shopping-row-actions .life-link{font-size:11px;padding:7px 8px}}
 .shopping-check input{width:18px;height:18px;flex:none;accent-color:#43866a}
 .shopping-check span{overflow-wrap:anywhere;min-width:0}
@@ -2799,7 +2738,6 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
   .plan-view-toolbar{padding:10px 11px 4px}
   .plan-view-toolbar .plan-filter-tabs button{padding:7px 11px}
   .plan-tasks-card .plan-task-item{padding:10px 0}
-  .plan-task-head .routine-more-trigger{width:30px;height:30px}
 }
 
 /* Unified compact mobile list hierarchy for travel, savings and shopping. */
@@ -2817,19 +2755,8 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
 .routine-description-row{display:flex;align-items:center;justify-content:space-between;
   gap:6px;min-width:0}
 .routine-description-row>.routine-meta{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}
-.routine-description-row>.routine-more-trigger{flex:none;margin-left:auto;margin-block:0;
-  position:relative;width:28px;height:28px;min-width:28px;min-height:28px;
-  padding:0;border:0;border-radius:6px;background:transparent;color:#789487}
-.routine-description-row>.routine-more-trigger[aria-expanded="true"]{
-  background:transparent;color:#397e5f}
-.routine-description-row>.routine-more-trigger::before{
-  content:'';position:absolute;inset:-8px}
-.routine-description-row>.routine-more-trigger:focus-visible{
-  outline:2px solid #43866a;outline-offset:2px}
 .once-task-description-row>.once-task-summary{flex:1;min-width:0;margin:0;
   line-height:1.45;overflow-wrap:anywhere}
-.once-task-description-row>.routine-more-trigger{flex:none;margin-left:auto;
-  width:28px;height:28px;min-width:28px;min-height:28px}
 .goal-title-row,.shopping-title-row{display:flex;align-items:flex-start;
   justify-content:space-between;gap:10px;min-width:0}
 .goal-title-row>.detail-name,.shopping-title-row>.detail-name{
@@ -2860,11 +2787,6 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
   gap:7px;min-width:0;margin-top:0}
 .shopping-meta-row>.shopping-plan-date{flex:1;min-width:0;margin:0;
   line-height:1.4;overflow-wrap:anywhere}
-.shopping-meta-row .shopping-more-trigger{flex:none;position:relative;
-  width:24px;min-width:24px;height:24px;min-height:24px;
-  padding:0;margin-left:auto;border-radius:6px}
-.shopping-meta-row .shopping-more-trigger::before{
-  content:'';position:absolute;inset:-10px}
 .shopping-handler-row{display:flex;align-items:center;justify-content:space-between;
   gap:6px;min-width:0;margin-top:0}
 .shopping-handler-row>.shopping-assignees{display:block;flex:1;min-width:0;
