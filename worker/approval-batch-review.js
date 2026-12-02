@@ -2,6 +2,7 @@
 // A single SQLite INSERT invokes 0057 BEFORE/AFTER guards; no partial approvals.
 import {ledgerOnly,ownerReviewAllowed} from './approval-scope.js';
 import {previewVerifiedLedgerIntent} from './approval-detail.js';
+import {readTextBody} from './security.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const json=(x,status=200)=>Response.json(x,{status,headers:{'cache-control':'no-store'}});
 const reject=(code,status=409)=>json({ok:false,code,applied:false},status);
@@ -32,7 +33,7 @@ export async function batchReviewRoute(request,env,session,role,path){
  if(request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()!=='application/json')
   return reject('invalid_body',400);
  let b;
- try{const raw=await request.text();b=raw.length<=3200?JSON.parse(raw):null}
+ try{const raw=await readTextBody(request,3200*3);b=raw!==null&&raw.length<=3200?JSON.parse(raw):null}
  catch{return reject('invalid_body',400)}
  if(!exact(b,['batch_id','decision','expected_user_id','items'])||
   b.expected_user_id!==session.user_id)return reject('batch_review_actor_changed',403);

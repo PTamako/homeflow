@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionFetch as fetch} from '../session-fetch.mjs'
 import {ref} from 'vue'
 import {loginPassword,registerPassword,validLocalPassword} from '../auth-crypto'
 import PageToast from './PageToast.vue'

@@ -1,7 +1,7 @@
 // DRAFT P0-4C: signed Kakeibo per-month occurrence reservation, NOT
 // recurring ledger execution. Reservation is permanent until a future
 // independently verified target receipt/reconciliation protocol is designed.
-import {json,nowMs,constantEqualHex} from './security.js';
+import {readTextBody,json,nowMs,constantEqualHex} from './security.js';
 const h64=/^[a-f0-9]{64}$/i,id32=/^[a-f0-9]{32}$/i,
  uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const month=s=>typeof s==='string'&&/^20\d\d-(0[1-9]|1[0-2])$/.test(s);
@@ -51,7 +51,7 @@ export async function recurringFinanceReservationRoute(request,env,mode){
  if(!/^\d{13}$/.test(stamp)||Math.abs(nowMs()-Number(stamp))>300000||!h64.test(sig))
   return deny('recurring_reservation_signature_invalid',403);
  let b,raw;
- try{raw=await request.text();if(raw.length>1500)return deny('invalid_body',400);b=JSON.parse(raw)}
+ try{raw=await readTextBody(request,1500*3);if(raw===null||raw.length>1500)return deny('invalid_body',400);b=JSON.parse(raw)}
  catch{return deny('invalid_body',400)}
  if(!exact(b,keys)||!id32.test(b.occurrence_id)||!uuid.test(b.policy_id)||
   !id32.test(b.plan_resource_id)||!h64.test(b.plan_payload_sha256)||

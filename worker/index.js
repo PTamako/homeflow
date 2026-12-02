@@ -108,6 +108,11 @@ async function routeRequest(request,env,ctx,state){
         const anonymousPaths=['/api/auth/bootstrap','/api/auth/bootstrap-status','/api/auth/login','/api/auth/login-challenge','/api/auth/join','/api/auth/recover','/api/oauth/token','/api/oauth/userinfo','/api/oauth/session-introspect']
         const session=anonymousPaths.includes(path)?null:await sessionFor(request,env.DB)
         state.session=session
+        // A second browser tab may replace the shared cookie while this page
+        // still displays another member. Reject before any business read/write.
+        const expectedActor=request.headers.get('x-homeflow-actor')
+        if(expectedActor!==null&&expectedActor!==session?.user_id)
+          return json({error:'session_actor_changed'},409)
         const requiresLogin=!path.startsWith('/api/auth/')&&!['/api/oauth/token','/api/oauth/userinfo','/api/oauth/session-introspect'].includes(path)
         if(requiresLogin&&!session)return json({error:'not_authenticated'},401)
         if(!['GET','HEAD','OPTIONS'].includes(request.method)&&!['/api/oauth/token','/api/oauth/session-introspect'].includes(path)&&!sameOrigin(request))

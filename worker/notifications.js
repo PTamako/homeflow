@@ -1,4 +1,4 @@
-import {json} from './security.js'
+import {json,readBody} from './security.js'
 
 export const jstNotificationDay=(now=Date.now())=>
   new Date(now+9*3600000).toISOString().slice(0,10)
@@ -204,8 +204,7 @@ export async function notificationsRoute(request,db,path,session){
     const guarded=(request.headers.get('content-type')||'').includes('application/json')
     let expectedCompletionKey=null
     if(guarded){
-      let payload
-      try{payload=await request.json()}catch{return json({error:'invalid_input'},400)}
+      const payload=await readBody(request)
       if(!payload||!Object.hasOwn(payload,'expectedCompletionKey')||
         !(payload.expectedCompletionKey===null||
           (typeof payload.expectedCompletionKey==='string'&&payload.expectedCompletionKey.length<=160)))

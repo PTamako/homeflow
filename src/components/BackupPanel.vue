@@ -2,6 +2,8 @@
 import {computed,onBeforeUnmount,onMounted,ref} from 'vue'
 import {zipSync,unzipSync,strToU8,strFromU8} from 'fflate'
 import {BACKUP_MANIFEST_NAME,createBackupManifest,verifyBackupManifest} from '../backup-integrity.mjs'
+import {planRestoreChunks} from '../restore-chunks.mjs'
+import {sessionFetch as fetch} from '../session-fetch.mjs'
 import {listLocalPhotos,compressPhoto} from '../local-media'
 import AppIcon from './AppIcon.vue'
 import PageToast from './PageToast.vue'
@@ -242,12 +244,12 @@ async function chooseArchive(file:File|null){
       archiveIntegrity.value='JSON 不包含照片及 ZIP 完整性校验'
     }else throw Error('请选择 HomeFlow ZIP 或 JSON 文件')
     if(!bodyOk(snapshot))throw Error('备份版本或内容不正确')
+    // Preflight every dataset before any request. A late oversized record must
+    // not be discovered after earlier datasets have already been restored.
+    const chunks=planRestoreChunks(snapshot.records,order)
     // Server validates all records before any import. A local preview never writes to D1.
-    for(const key of order){
-      const items=snapshot.records[key]||[]
-      for(let start=0;start<items.length;start+=15){
-        await api('/portable/restore','POST',{dataset:key,items:items.slice(start,start+15),preview:true})
-      }
+    for(const chunk of chunks){
+      await api('/portable/restore','POST',{...chunk,preview:true})
     }
     preview.value=snapshot
     notify('校验完成：可恢复 '+Object.values(snapshot.records).reduce((n,a)=>n+a.length,0)+
@@ -262,18 +264,17 @@ async function chooseArchive(file:File|null){
 }
 async function restore(){
   if(!preview.value)return
+  const snapshot=preview.value
+  let chunks
+  try{chunks=planRestoreChunks(snapshot.records,order)}
+  catch(e){error.value=(e as Error).message;return}
   if(!await confirmAction({title:'确认恢复备份',confirmLabel:'开始恢复',
     message:'确定恢复吗？只补充缺失记录，不覆盖现有内容。恢复中断后可以再次导入。'}))return
   pending.value=true;error.value='';status.value='正在恢复…';restoreCounts.value={}
   try{
-    const snapshot=preview.value
-    for(const key of order){
-      const items=snapshot.records[key]||[]
-      for(let start=0;start<items.length;start+=15){
-        const result=await api('/portable/restore','POST',
-          {dataset:key,items:items.slice(start,start+15),confirm:true})
-        restoreCounts.value[key]=(restoreCounts.value[key]||0)+Number(result.inserted||0)
-      }
+    for(const chunk of chunks){
+      const result=await api('/portable/restore','POST',{...chunk,confirm:true})
+      restoreCounts.value[chunk.dataset]=(restoreCounts.value[chunk.dataset]||0)+Number(result.inserted||0)
     }
     const ownMemories=new Set((snapshot.records.memories||[]).map(m=>String(m.id)))
     let restoredPhotos=0

@@ -1,4 +1,4 @@
-import {json,sha256,nowMs} from './security.js'
+import {readTextBody,json,sha256,nowMs} from './security.js'
 
 // Read-only, backend-only liveness check for an opaque proof bounded by the original HomeFlow session.
 // Always join the ORIGINAL HomeFlow login session so logout, disabling the
@@ -11,8 +11,8 @@ export async function oauthSessionCheck(request,env){
   const type=(request.headers.get('content-type')||'').toLowerCase()
   if(!type.startsWith('application/x-www-form-urlencoded'))
     return json({error:'invalid_assertion'},401)
-  const raw=await request.text()
-  if(raw.length>1024)return json({error:'invalid_assertion'},401)
+  const raw=await readTextBody(request,1024*3)
+  if(raw===null||raw.length>1024)return json({error:'invalid_assertion'},401)
   const params=new URLSearchParams(raw)
   if(params.getAll('client_id').length!==1||
     params.getAll('session_assertion').length!==1||

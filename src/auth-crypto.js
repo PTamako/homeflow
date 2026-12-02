@@ -1,3 +1,4 @@
+import {sessionFetch as fetch} from './session-fetch.mjs'
 /** Browser-based PBKDF2-SHA256 protocol v1.
  * Exactly 100000 iterations; Worker never receives plaintext passwords.
  * The derived 32-byte proof is transmitted only over same-origin HTTPS.

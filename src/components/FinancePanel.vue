@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {sessionFetch as fetch} from '../session-fetch.mjs'
 import DateField from './DateField.vue'
 import MoneyInput from './MoneyInput.vue'
 import {savingsPeriodDisplay} from '../savings-period-display.mjs'
@@ -15,6 +16,7 @@ const emit=defineEmits<{completed:[completed:boolean,periodKey:string]}>()
 const available=ref(false),checked=ref(false),kind=ref<'trip'|'goal'>(props.embeddedKind||'trip'),target=ref(props.embeddedId||'')
 const start=ref(''),end=ref(''),entries=ref<Item[]>([]),links=ref<Item[]>([])
 const nextCursor=ref<string|null>(null),busy=ref(false),error=ref('')
+let linksRequest=0,candidatesRequest=0
 const linkedPageSize=5
 const linkedVisibleCount=ref(linkedPageSize)
 const visibleLinks=computed(()=>links.value.slice(0,linkedVisibleCount.value))
@@ -220,24 +222,36 @@ async function saveSettings(){
   finally{busy.value=false}
 }
 async function refreshLinks(){
+  const request=++linksRequest,requestedId=target.value,requestedKind=kind.value
   links.value=[];sanitizedTripTotal.value=0;sanitizedTripCount.value=0
   if(!available.value||!target.value||kind.value!=='trip')return
   try{
-    const data=await api('/finance/links?type='+encodeURIComponent(kind.value)+'&targetId='+encodeURIComponent(target.value))
+    const data=await api('/finance/links?type='+encodeURIComponent(requestedKind)+'&targetId='+encodeURIComponent(requestedId))
+    if(request!==linksRequest||requestedId!==target.value||requestedKind!==kind.value)return
     links.value=data.items||[]
     if(data.summaryOnly){sanitizedTripTotal.value=Number(data.total||0);sanitizedTripCount.value=Number(data.linkedCount||0)}
-  }catch(e){error.value=(e as Error).message}
+  }catch(e){
+    if(request===linksRequest&&requestedId===target.value&&requestedKind===kind.value)
+      error.value=(e as Error).message
+  }
 }
 async function loadCandidates(more=false){
-  if(!available.value||!start.value||!end.value||!target.value)return
+  if(busy.value||!available.value||!start.value||!end.value||!target.value)return
+  const request=++candidatesRequest,requestedId=target.value,requestedKind=kind.value
+  const requestedStart=start.value,requestedEnd=end.value
   busy.value=true;error.value='';clearToast()
   try{
-    const params=new URLSearchParams({start:start.value,end:end.value})
+    const params=new URLSearchParams({start:requestedStart,end:requestedEnd})
     if(more&&nextCursor.value)params.set('cursor',nextCursor.value)
     const data=await api('/finance/candidates?'+params.toString())
+    if(request!==candidatesRequest||requestedId!==target.value||requestedKind!==kind.value||
+      requestedStart!==start.value||requestedEnd!==end.value)return
     entries.value=more?[...entries.value,...(data.entries||[])]:data.entries||[]
     nextCursor.value=data.nextCursor||null
-  }catch(e){error.value=(e as Error).message}
+  }catch(e){
+    if(request===candidatesRequest&&requestedId===target.value&&requestedKind===kind.value&&
+      requestedStart===start.value&&requestedEnd===end.value)error.value=(e as Error).message
+  }
   finally{busy.value=false}
 }
 async function linkEntry(entry:Item){
@@ -275,7 +289,13 @@ watch(periodKey,()=>{
   }
   if(recurringGoal.value&&available.value)void refreshSettings()
 })
-watch([start,end],()=>{if(!recurringGoal.value)netLoaded.value=false})
+watch([kind,target,start,end],()=>{
+  // Date/project changes invalidate the previous candidate page and cursor,
+  // including a request whose response arrives after the filters changed back.
+  candidatesRequest++
+  entries.value=[];nextCursor.value=null
+  if(!recurringGoal.value)netLoaded.value=false
+})
 watch(selected,value=>{
   if(!value)return
   if(kind.value==='goal'){resetGoalPeriod();return}

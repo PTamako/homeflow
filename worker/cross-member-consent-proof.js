@@ -2,7 +2,7 @@
 // household owner authorization. NOT a Kakeibo execution permit or bank proof.
 // Kakeibo must separately check both account owners/CAS, actual bank statements,
 // original encrypted intent and its own irreversible ledger journal.
-import {json,nowMs,constantEqualHex} from './security.js';
+import {readTextBody,json,nowMs,constantEqualHex} from './security.js';
 
 const h64=/^[a-f0-9]{64}$/i;
 const id32=/^[a-f0-9]{32}$/i;
@@ -36,8 +36,8 @@ export async function crossMemberConsentProofRoute(request,env){
   !h64.test(provided))return deny('invalid_signature');
  let raw,b;
  try{
-  raw=await request.text();
-  if(raw.length>1100)return deny('invalid_body',400);
+  raw=await readTextBody(request,1100*3);
+  if(raw===null||raw.length>1100)return deny('invalid_body',400);
   b=JSON.parse(raw);
  }catch{return deny('invalid_body',400)}
  if(!exact(b,['consent_id','resource_id','household_id','source_user_id',

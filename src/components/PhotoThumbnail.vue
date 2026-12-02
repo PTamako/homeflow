@@ -11,8 +11,9 @@ async function load(){
  error.value=false
  try{
   const result=await readPhoto(props.userId,props.id)
-  if(live&&request===revision)url.value=result
+  if(live&&request===revision){url.value=result;return result}
  }catch{if(live&&request===revision)error.value=true}
+ return null
 }
 function watchVisibility(){
  observer?.disconnect()
@@ -27,8 +28,10 @@ function watchVisibility(){
  observer.observe(button.value)
 }
 async function open(){
- if(!url.value)await load()
- if(url.value)emit('open',url.value)
+ // A mounted thumbnail may still show a decoded image after its bounded
+ // session-cache URL was revoked. Reacquire it before creating a new viewer.
+ const current=await load()
+ if(current)emit('open',current)
 }
 onMounted(()=>{live=true;void nextTick(watchVisibility)})
 watch(()=>[props.id,props.userId],()=>{

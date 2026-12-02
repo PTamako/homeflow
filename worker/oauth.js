@@ -1,4 +1,4 @@
-import {json,randomToken,sha256,readBody,nowMs,cookieFrom} from './security.js'
+import {readTextBody,json,randomToken,sha256,readBody,nowMs,cookieFrom} from './security.js'
 import {oauthSessionCheck} from './oauth-session-check.js'
 
 // B2: Authorization Code + PKCE transport foundation. It is not yet an
@@ -40,8 +40,8 @@ function digestB64url(value){
 async function tokenBody(request){
   if(!(request.headers.get('content-type')||'').toLowerCase().startsWith('application/x-www-form-urlencoded'))
     return null
-  const source=await request.text()
-  if(source.length>4096)return null
+  const source=await readTextBody(request,4096*3)
+  if(source===null||source.length>4096)return null
   const params=new URLSearchParams(source)
   const keys=['grant_type','client_id','redirect_uri','code','code_verifier']
   if([...params.keys()].some(k=>!keys.includes(k)))return null

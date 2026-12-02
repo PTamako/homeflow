@@ -1,7 +1,7 @@
 // Signed Kakeibo member plan -> EXISTING HomeFlow owner review policy.
 // This route never approves or executes funds; no cross-origin cookies.
 import {recurringFinancePoliciesRoute} from './recurring-finance-policies.js'
-import {json,nowMs,constantEqualHex} from './security.js'
+import {readTextBody,json,nowMs,constantEqualHex} from './security.js'
 const hex=/^[0-9a-f]{64}$/i,id=/^[0-9a-f]{32}$/i
 const fail=(code,s=403)=>json({ok:false,code,ledger_applied:false},s)
 const fields=['household_id','requester_user_id','plan_resource_id','plan_payload_sha256',
@@ -32,7 +32,7 @@ export async function recurringFinancePolicySubmissionRoute(request,e){
  if(!/^\d{13}$/.test(stamp)||Math.abs(nowMs()-Number(stamp))>300000||
   !hex.test(signature))return fail('invalid_signature')
  let b,raw
- try{raw=await request.text();b=raw.length<=1450?JSON.parse(raw):null}catch{return fail('invalid_body',400)}
+ try{raw=await readTextBody(request,1450*3);b=raw!==null&&raw.length<=1450?JSON.parse(raw):null}catch{return fail('invalid_body',400)}
  if(!exact(b,fields)||!id.test(b.plan_resource_id)||!hex.test(b.plan_payload_sha256)||
   typeof b.household_id!=='string'||!b.household_id||b.household_id.length>128||
   typeof b.requester_user_id!=='string'||!b.requester_user_id||b.requester_user_id.length>128||

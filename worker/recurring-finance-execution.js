@@ -1,7 +1,7 @@
 // Server-to-server recurring finance authority + independent target receipt.
 // Existing HomeFlow §93 owner-approved policy and unique monthly reservation are
 // authoritative. No Cron or broker/bank API is invoked here; proof is NOT paid.
-import {json,nowMs,constantEqualHex} from './security.js'
+import {readTextBody,json,nowMs,constantEqualHex} from './security.js'
 const enc=new TextEncoder(),h64=/^[a-f0-9]{64}$/i,id32=/^[a-f0-9]{32}$/i,
  uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const deny=(code,status=409)=>json({ok:false,code,ledger_applied:false},status)
@@ -46,7 +46,7 @@ async function signed(request,e,mode){
  if(!/^\d{13}$/.test(stamp)||Math.abs(nowMs()-Number(stamp))>300000||
   !h64.test(signature))return null
  let x,raw
- try{raw=await request.text();x=raw.length<=1900?JSON.parse(raw):null}catch{return null}
+ try{raw=await readTextBody(request,1900*3);x=raw!==null&&raw.length<=1900?JSON.parse(raw):null}catch{return null}
  if(!exact(x,mode==='execution-proof'?reserve:applied)||!valid(x))return null
  if(mode==='record'&&(!h64.test(x.target_journal_sha256)||
   !Number.isSafeInteger(x.target_entry_id)||x.target_entry_id<1||

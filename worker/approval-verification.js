@@ -3,7 +3,7 @@
 // never marks an approval executed. Browser clients cannot access this route.
 // This only answers whether HomeFlow *still* attests a particular immutable
 // approval digest and living owner/member relationship.
-import {json,constantEqualHex,nowMs,sha256} from './security.js'
+import {readTextBody,json,constantEqualHex,nowMs,sha256} from './security.js'
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const hash=/^[a-f0-9]{64}$/
 const key=/^[a-z0-9._:-]{12,128}$/i
@@ -62,8 +62,8 @@ export async function approvalVerificationRoute(request,env){
   return reject('unauthorized',403)
  let raw,body
  try{
-  raw=await request.text()
-  if(raw.length>2048)return reject('invalid_body',400)
+  raw=await readTextBody(request,2048*3)
+  if(raw===null||raw.length>2048)return reject('invalid_body',400)
   body=JSON.parse(raw)
  }catch{return reject('invalid_body',400)}
  const documentClient=client==='jp-document-assistant';

@@ -1,3 +1,4 @@
+import {sessionFetch as fetch} from './session-fetch.mjs'
 // Private, in-memory photo cache. No CacheStorage, IndexedDB or localStorage.
 // Bounded for mobile RAM and scoped to the logged-in account.
 const MAX_ITEMS=24

@@ -1,6 +1,6 @@
 // Signed, read-only HomeFlow approval state for the requesting member's Kakeibo.
 // No browser credentials, arbitrary household IDs, or unverified status claims.
-import {json,nowMs,constantEqualHex} from './security.js'
+import {readTextBody,json,nowMs,constantEqualHex} from './security.js'
 const hex=/^[a-f0-9]{64}$/i,uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const enc=new TextEncoder()
 const deny=(code,status=403)=>json({ok:false,code},status)
@@ -28,7 +28,7 @@ export async function sharedEntryApprovalStatusRoute(request,env){
  if(!/^\d{13}$/.test(stamp)||Math.abs(nowMs()-Number(stamp))>300000||!hex.test(signature))
   return deny('invalid_signature')
  let body,raw
- try{raw=await request.text();body=raw.length<=6500?JSON.parse(raw):null}
+ try{raw=await readTextBody(request,6500*3);body=raw!==null&&raw.length<=6500?JSON.parse(raw):null}
  catch{return deny('invalid_body',400)}
  if(!exact(body,['household_id','requester_user_id','approval_ids'])||
   typeof body.household_id!=='string'||!body.household_id||body.household_id.length>128||

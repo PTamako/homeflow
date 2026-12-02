@@ -53,15 +53,16 @@ export async function pushRoute(request,env,path,session){
     const body=await readBody(request)
     if(!validSubscription(body))return json({error:'invalid_subscription'},400)
     const endpointHash=await sha256(body.endpoint)
-    // A new browser subscription replaces only that endpoint; no cross-user endpoint takeover.
-    const existing=await db.prepare('SELECT user_id FROM push_subscriptions WHERE endpoint_hash=?1')
-      .bind(endpointHash).first()
-    if(existing&&existing.user_id!==session.user_id)return json({error:'subscription_conflict'},409)
-    await db.prepare(`INSERT INTO push_subscriptions(endpoint_hash,household_id,user_id,endpoint,p256dh,auth_secret)
+    // Enforce ownership in the write itself: two accounts can both observe a
+    // previously absent endpoint before either INSERT commits.
+    const saved=await db.prepare(`INSERT INTO push_subscriptions(endpoint_hash,household_id,user_id,endpoint,p256dh,auth_secret)
       VALUES(?1,?2,?3,?4,?5,?6)
       ON CONFLICT(endpoint_hash) DO UPDATE SET p256dh=excluded.p256dh,
-        auth_secret=excluded.auth_secret,updated_at=CURRENT_TIMESTAMP`)
+        auth_secret=excluded.auth_secret,updated_at=CURRENT_TIMESTAMP
+      WHERE push_subscriptions.user_id=excluded.user_id
+        AND push_subscriptions.household_id=excluded.household_id`)
       .bind(endpointHash,session.household_id,session.user_id,body.endpoint,body.keys.p256dh,body.keys.auth).run()
+    if(!saved.meta?.changes)return json({error:'subscription_conflict'},409)
     return json({ok:true},201)
   }
   if(path==='/api/push/subscriptions'&&request.method==='DELETE'){

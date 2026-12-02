@@ -1,7 +1,7 @@
 // Account-scoped portable JSON export and non-destructive incremental restore.
 // Export only data CREATED by the requesting user; each family login backs up privately.
 // A restore cannot replace records that already exist, steal ownership, or create new accounts.
-import {json,validDate} from './security.js'
+import {json,validDate,readTextBody} from './security.js'
 const ID=/^[0-9a-f-]{36}$/i
 const id=x=>typeof x==='string'&&ID.test(x)
 const date=x=>typeof x==='string'&&x.length===10&&validDate(x)
@@ -497,8 +497,9 @@ export async function portableRoute(request,db,path,session){
   if(path==='/api/portable/restore'&&request.method==='POST'){
     const bytes=Number(request.headers.get('content-length')||0)
     if(bytes>100000)return json({error:'restore_chunk_too_large'},413)
-    const raw=await request.text()
-    if(raw.length>100000)return json({error:'restore_chunk_too_large'},413)
+    if(!request.body)return json({error:'invalid_json'},400)
+    const raw=await readTextBody(request,100000)
+    if(raw===null)return json({error:'restore_chunk_too_large'},413)
     let body
     try{body=JSON.parse(raw)}catch{return json({error:'invalid_json'},400)}
     const kind=body?.dataset,items=body?.items
