@@ -145,88 +145,123 @@ export async function verifiedDatabase(env,{quick=false}={}) {
       else dbIdentityCache.delete(env.DB)
       return valid
     }
-    const identity=await env.DB.prepare(`SELECT database_name,
+    // Evaluate every structural guard in one schema pass. Keep the same exact
+    // counts and SQL-definition checks, rather than scanning sqlite_master once
+    // per guard on every health request and scheduled invocation.
+    const identity=await env.DB.prepare(`WITH schema_checks AS (
+      SELECT COUNT(*) FILTER (WHERE type='index' AND name='idx_credit_card_alert_deliveries_owner') AS credit_card_alert_index_ready,
+        COUNT(*) FILTER (WHERE type='trigger'
+        AND name IN ('points_task_completed','points_routine_completed_insert','points_routine_completed_update')
+        AND instr(sql,'reminder_only')>0) AS reminder_guard_triggers_ready,
+        COUNT(*) FILTER (WHERE type='table' AND name IN ('oauth_authorization_codes','oauth_access_tokens','oauth_security_events','oauth_session_assertions','household_approval_requests','household_approval_events','document_task_applied_actions','household_approval_review_batches','household_cross_member_transfer_consents','household_cross_member_transfer_events','household_recurring_finance_policies','household_recurring_finance_events','household_recurring_finance_reservations','household_recurring_execution_receipts','household_recurring_execution_events')) AS finance_tables_ready,
+        COUNT(*) FILTER (WHERE type='index' AND name IN ('idx_oauth_access_tokens_expiry','idx_household_approvals_pending','idx_household_approval_exec_leases','idx_document_task_applied_household','idx_review_batch_owner','idx_cross_transfer_consent_status','idx_recurring_policy_status','idx_recurring_execution_applied_household')) AS finance_indexes_ready,
+        COUNT(*) FILTER (WHERE type='trigger' AND name IN ('trg_household_approval_owner_review','trg_approval_execution_claim_requires_nonce','trg_document_task_record_applied','trg_review_batch_full_preflight','trg_cross_transfer_consent_status_guard','trg_recurring_policy_transition','trg_recurring_execution_receipt_guard','trg_recurring_execution_auto_audit')) AS finance_triggers_ready,
+        COUNT(*) FILTER (WHERE type='trigger' AND name='points_adjust_new_completion' AND instr(sql,'WHEN NEW.kind IN (''task'',''routine'')')>0) AS oneoff_rule_ready,
+        COUNT(*) FILTER (WHERE type='view' AND name='monthly_achievement_eligible'
+        AND instr(sql,'''master'',35,''tasks'',30')>0
+        AND instr(sql,'''pet'',45,''pet'',15')>0
+        AND instr(sql,'''streak'',60,''streak'',14')>0) AS achievement_rules_ready,
+        COUNT(*) FILTER (WHERE type='table' AND name='notification_inbox'
+        AND instr(sql,'''quiet''')>0 AND instr(sql,'''app_only''')>0) AS delivery_state_ready,
+        COUNT(*) FILTER (WHERE type='table' AND name IN ('lottery_coupons','reward_coupon_discounts')) AS coupon_tables_ready,
+        COUNT(*) FILTER (WHERE type='trigger' AND name IN ('lottery_coupon_granted','lottery_ticket_guard','lottery_ticket_claim','reward_shop_coupon_guard','reward_shop_coupon_claim')) AS coupon_triggers_ready,
+        COUNT(*) FILTER (WHERE type='view' AND name='trip_completion_rewards') AS travel_view_ready,
+        COUNT(*) FILTER (WHERE type='table' AND name='trip_reward_events') AS travel_events_ready,
+        COUNT(*) FILTER (WHERE type='trigger' AND name IN
+       ('trip_reward_award_on_completion','trip_reward_reverse_on_reopen')) AS travel_triggers_ready,
+        COUNT(*) FILTER (WHERE type='index'
+       AND name='idx_today_actions_original') AS action_index_ready,
+        COUNT(*) FILTER (WHERE type='table'
+       AND name='household_revisions') AS sync_table_ready,
+        COUNT(*) FILTER (WHERE type='table'
+       AND name='member_revisions') AS member_sync_ready,
+        COUNT(*) FILTER (WHERE type='table'
+       AND name='routine_occurrence_assignments') AS routine_assignments_ready,
+        COUNT(*) FILTER (WHERE type='index'
+       AND name='idx_routine_assignment_due') AS routine_assignment_index_ready,
+        COUNT(*) FILTER (WHERE type='view' AND name='dual_completion_splits') AS joint_credits_ready,
+        COUNT(*) FILTER (WHERE type='view' AND name='shopping_joint_credits') AS shopping_joint_ready,
+        COUNT(*) FILTER (WHERE type='view'
+       AND name='monthly_achievement_credits') AS achievement_credits_ready,
+        COUNT(*) FILTER (WHERE type='table' AND name='monthly_achievement_awards') AS monthly_awards_ready,
+        COUNT(*) FILTER (WHERE type='trigger' AND name LIKE 'monthly_achievement_%') AS monthly_triggers_ready,
+        COUNT(*) FILTER (WHERE type='table' AND name='goal_completion_rewards') AS savings_rewards_ready,
+        COUNT(*) FILTER (WHERE type='trigger' AND name IN
+        ('points_goal_met','points_goal_reopened','points_goal_hidden','points_goal_restored')) AS savings_triggers_ready,
+        COUNT(*) FILTER (WHERE type='table'
+       AND name='completion_points') AS points_table_ready,
+        COUNT(*) FILTER (WHERE type='trigger' AND name IN
+       ('points_task_completed','points_task_reopened','points_task_visibility',
+        'points_task_permanent_delete','points_routine_completed_insert',
+        'points_routine_completed_update','points_routine_reopened',
+        'points_routine_mark_deleted','points_routine_visibility',
+        'points_routine_permanent_delete')) AS points_triggers_ready,
+        COUNT(*) FILTER (WHERE type='table' AND name IN
+       ('reward_items','reward_redemptions','weekly_challenge_awards',
+        'reward_group_orders','reward_group_contributions')) AS rewards_tables_ready,
+        COUNT(*) FILTER (WHERE type='trigger' AND name IN
+       ('rewards_weekly_points_earned','rewards_weekly_points_revoked',
+        'rewards_seed_new_household','rewards_group_funded')) AS rewards_triggers_ready
+      FROM sqlite_master
+    )
+    SELECT database_name,
       (SELECT COUNT(*) FROM d1_migrations WHERE name IN ('0053_oauth_code_exchange.sql','0054_household_approval_core.sql','0055_household_approval_execution_lease.sql','0056_document_task_apply.sql','0057_household_batch_reviews.sql','0058_cross_member_transfer_consents.sql','0059_recurring_financial_authorizations.sql','0060_recurring_execution_receipts.sql')) AS finance_migrations_ready,
       (SELECT COUNT(*) FROM d1_migrations WHERE name IN ('0061_hidden_deleted_shared_approval_history.sql','0062_dismissed_applied_approval_history.sql','0063_expand_applied_ledger_approval_dismissal.sql','0064_reminder_only_no_points.sql','0065_extend_active_sessions_to_30_days.sql')) AS recent_migrations_ready,
       (SELECT COUNT(*) FROM d1_migrations WHERE name IN ('0066_prepaid_owner_alert_observations.sql','0067_prepaid_upper_alert_observations.sql')) AS prepaid_alert_migrations_ready,
       EXISTS(SELECT 1 FROM d1_migrations WHERE name='0068_credit_card_spending_alert_deliveries.sql') AS credit_card_alert_migration_ready,
       (SELECT COUNT(*) FROM pragma_table_info('credit_card_spending_alert_deliveries')
         WHERE name IN ('household_id','recipient_user_id','alert_key','triggered_on','period_end','inbox_registered','notified_at')) AS credit_card_alert_columns_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_credit_card_alert_deliveries_owner') AS credit_card_alert_index_ready,
+      schema_checks.credit_card_alert_index_ready AS credit_card_alert_index_ready,
       (SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name='reminder_only') +
       (SELECT COUNT(*) FROM pragma_table_info('routines') WHERE name='reminder_only') AS reminder_columns_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'
-        AND name IN ('points_task_completed','points_routine_completed_insert','points_routine_completed_update')
-        AND instr(sql,'reminder_only')>0) AS reminder_guard_triggers_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('oauth_authorization_codes','oauth_access_tokens','oauth_security_events','oauth_session_assertions','household_approval_requests','household_approval_events','document_task_applied_actions','household_approval_review_batches','household_cross_member_transfer_consents','household_cross_member_transfer_events','household_recurring_finance_policies','household_recurring_finance_events','household_recurring_finance_reservations','household_recurring_execution_receipts','household_recurring_execution_events')) AS finance_tables_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_oauth_access_tokens_expiry','idx_household_approvals_pending','idx_household_approval_exec_leases','idx_document_task_applied_household','idx_review_batch_owner','idx_cross_transfer_consent_status','idx_recurring_policy_status','idx_recurring_execution_applied_household')) AS finance_indexes_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('trg_household_approval_owner_review','trg_approval_execution_claim_requires_nonce','trg_document_task_record_applied','trg_review_batch_full_preflight','trg_cross_transfer_consent_status_guard','trg_recurring_policy_transition','trg_recurring_execution_receipt_guard','trg_recurring_execution_auto_audit')) AS finance_triggers_ready,
+      schema_checks.reminder_guard_triggers_ready AS reminder_guard_triggers_ready,
+      schema_checks.finance_tables_ready AS finance_tables_ready,
+      schema_checks.finance_indexes_ready AS finance_indexes_ready,
+      schema_checks.finance_triggers_ready AS finance_triggers_ready,
       (SELECT COUNT(*) FROM d1_migrations
        WHERE name='0046_reward_wish_savings_credit.sql') AS required_migration_ready,
       (SELECT COUNT(*) FROM d1_migrations WHERE name='0047_anniversary_archive.sql') AS anniversary_migration_ready,
       (SELECT COUNT(*) FROM d1_migrations WHERE name='0048_oneoff_five_points.sql') AS oneoff_migration_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='points_adjust_new_completion' AND instr(sql,'WHEN NEW.kind IN (''task'',''routine'')')>0) AS oneoff_rule_ready,
+      schema_checks.oneoff_rule_ready AS oneoff_rule_ready,
       (SELECT COUNT(*) FROM pragma_table_info('anniversaries') WHERE name='archived_at') AS anniversary_archive_ready,
       (SELECT COUNT(*) FROM d1_migrations WHERE name='0041_household_lottery.sql') AS lottery_migration_ready,
       (SELECT COUNT(*) FROM d1_migrations WHERE name='0049_lottery_balanced_coupons.sql') AS coupon_migration_ready,
       (SELECT COUNT(*) FROM d1_migrations WHERE name='0050_notification_delivery_state.sql') AS delivery_migration_ready,
       (SELECT COUNT(*) FROM d1_migrations WHERE name='0051_private_media_cleanup.sql') AS media_migration_ready,
       (SELECT COUNT(*) FROM d1_migrations WHERE name='0052_achievement_thresholds.sql') AS achievement_migration_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='view' AND name='monthly_achievement_eligible'
-        AND instr(sql,'''master'',35,''tasks'',30')>0
-        AND instr(sql,'''pet'',45,''pet'',15')>0
-        AND instr(sql,'''streak'',60,''streak'',14')>0) AS achievement_rules_ready,
+      schema_checks.achievement_rules_ready AS achievement_rules_ready,
       (SELECT COUNT(*) FROM pragma_table_info('media_assets') WHERE name='deleted_at') AS media_deleted_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='notification_inbox'
-        AND instr(sql,'''quiet''')>0 AND instr(sql,'''app_only''')>0) AS delivery_state_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('lottery_coupons','reward_coupon_discounts')) AS coupon_tables_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('lottery_coupon_granted','lottery_ticket_guard','lottery_ticket_claim','reward_shop_coupon_guard','reward_shop_coupon_claim')) AS coupon_triggers_ready,
+      schema_checks.delivery_state_ready AS delivery_state_ready,
+      schema_checks.coupon_tables_ready AS coupon_tables_ready,
+      schema_checks.coupon_triggers_ready AS coupon_triggers_ready,
        (SELECT COUNT(*) FROM pragma_table_info('reward_redemptions') WHERE name='goal_credit_yen') AS reward_credit_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='view' AND name='trip_completion_rewards') AS travel_view_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='trip_reward_events') AS travel_events_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN
-       ('trip_reward_award_on_completion','trip_reward_reverse_on_reopen')) AS travel_triggers_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='index'
-       AND name='idx_today_actions_original') AS action_index_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='table'
-       AND name='household_revisions') AS sync_table_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='table'
-       AND name='member_revisions') AS member_sync_ready,
+      schema_checks.travel_view_ready AS travel_view_ready,
+      schema_checks.travel_events_ready AS travel_events_ready,
+      schema_checks.travel_triggers_ready AS travel_triggers_ready,
+      schema_checks.action_index_ready AS action_index_ready,
+      schema_checks.sync_table_ready AS sync_table_ready,
+      schema_checks.member_sync_ready AS member_sync_ready,
       (SELECT COUNT(*) FROM pragma_table_info('notification_inbox')
        WHERE name='last_completion_key') AS completion_read_ready,
       (SELECT COUNT(*) FROM pragma_table_info('goal_period_settlements')
        WHERE name='settlement_origin') AS settlement_origin_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='table'
-       AND name='routine_occurrence_assignments') AS routine_assignments_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='index'
-       AND name='idx_routine_assignment_due') AS routine_assignment_index_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='view' AND name='dual_completion_splits') AS joint_credits_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='view' AND name='shopping_joint_credits') AS shopping_joint_ready,
+      schema_checks.routine_assignments_ready AS routine_assignments_ready,
+      schema_checks.routine_assignment_index_ready AS routine_assignment_index_ready,
+      schema_checks.joint_credits_ready AS joint_credits_ready,
+      schema_checks.shopping_joint_ready AS shopping_joint_ready,
       (SELECT COUNT(*) FROM pragma_table_info('shopping_items') WHERE name='second_assignee_user_id') AS shopping_second_ready,
       (SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name='second_assignee_user_id') AS second_assignee_ready,
       (SELECT COUNT(*) FROM pragma_table_info('routine_occurrence_assignments') WHERE name='second_assignee_user_id') AS routine_second_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='view'
-       AND name='monthly_achievement_credits') AS achievement_credits_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='monthly_achievement_awards') AS monthly_awards_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name LIKE 'monthly_achievement_%') AS monthly_triggers_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='goal_completion_rewards') AS savings_rewards_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN
-        ('points_goal_met','points_goal_reopened','points_goal_hidden','points_goal_restored')) AS savings_triggers_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='table'
-       AND name='completion_points') AS points_table_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN
-       ('points_task_completed','points_task_reopened','points_task_visibility',
-        'points_task_permanent_delete','points_routine_completed_insert',
-        'points_routine_completed_update','points_routine_reopened',
-        'points_routine_mark_deleted','points_routine_visibility',
-        'points_routine_permanent_delete')) AS points_triggers_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN
-       ('reward_items','reward_redemptions','weekly_challenge_awards',
-        'reward_group_orders','reward_group_contributions')) AS rewards_tables_ready,
-      (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN
-       ('rewards_weekly_points_earned','rewards_weekly_points_revoked',
-        'rewards_seed_new_household','rewards_group_funded')) AS rewards_triggers_ready
-      FROM environment_identity WHERE key='current' LIMIT 1`).first()
+      schema_checks.achievement_credits_ready AS achievement_credits_ready,
+      schema_checks.monthly_awards_ready AS monthly_awards_ready,
+      schema_checks.monthly_triggers_ready AS monthly_triggers_ready,
+      schema_checks.savings_rewards_ready AS savings_rewards_ready,
+      schema_checks.savings_triggers_ready AS savings_triggers_ready,
+      schema_checks.points_table_ready AS points_table_ready,
+      schema_checks.points_triggers_ready AS points_triggers_ready,
+      schema_checks.rewards_tables_ready AS rewards_tables_ready,
+      schema_checks.rewards_triggers_ready AS rewards_triggers_ready
+      FROM environment_identity CROSS JOIN schema_checks WHERE key='current' LIMIT 1`).first()
     const valid=identity?.database_name===expected &&
       Number(identity.finance_migrations_ready)===8 &&
       Number(identity.recent_migrations_ready)===5 && Number(identity.prepaid_alert_migrations_ready)===2 &&

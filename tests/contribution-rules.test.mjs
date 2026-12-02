@@ -18,7 +18,8 @@ function fixture(){
    VALUES('alice','alice','salt','proof'),('bob','bob','salt','proof');
   INSERT INTO household_members(household_id,user_id,role)
    VALUES('h','alice','owner'),('h','bob','member');`)
- const store={prepare(sql){const q=db.prepare(sql);let params=[];return{
+ const statements=[]
+ const store={prepare(sql){statements.push(sql);const q=db.prepare(sql);let params=[];return{
   bind(...values){params=values;return this},
   async first(){return q.get(...params)||null},
   async all(){return {results:q.all(...params)}},
@@ -27,7 +28,7 @@ function fixture(){
  const score=async()=>{const response=await pointsRoute(new Request('https://homeflow.invalid/api/points'),store,
    {household_id:'h',user_id:'alice'});assert.equal(response.status,200);return response.json()}
  const members=async()=>{const r=await score();return Object.fromEntries(r.members.map(m=>[m.userId,m]))}
- return {db,score,members}
+ return {db,score,members,statements}
 }
 function addTask(db,id,creator,first=null,second=null,visibility='household',bonus=0){
  db.prepare(`INSERT INTO tasks
@@ -42,6 +43,22 @@ function complete(db,id,who){
 function reopen(db,id){
  db.prepare('UPDATE tasks SET completed_at=NULL,completed_by=NULL WHERE id=?1').run(id)
 }
+test('points overview reuses this request wallet and does not read unused lifetime counters',async()=>{
+ const {db,score,statements}=fixture()
+ try{
+  addTask(db,'seed','alice');complete(db,'seed','alice')
+  const before=await score()
+  assert.equal(before.availablePoints,before.members.find(m=>m.userId==='alice').availablePoints)
+  assert.equal(statements.length,5,'only the member, private, totals, month progress and month awards reads are needed')
+  statements.length=0
+  addTask(db,'new-work','alice');complete(db,'new-work','alice')
+  const after=await score()
+  assert.ok(after.availablePoints>before.availablePoints,'a later request must recompute live balances')
+  assert.equal(after.availablePoints,after.members.find(m=>m.userId==='alice').availablePoints)
+  assert.equal(after.householdEarnedPoints,after.members.find(m=>m.userId==='alice').sharedPoints)
+  assert.equal(statements.length,5)
+ }finally{db.close()}
+})
 test('contribution counts weekly household bonuses but not lottery or redemptions',async()=>{
  const {db,members}=fixture()
  try{

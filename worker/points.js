@@ -87,7 +87,7 @@ export async function pointsRoute(request,db,session){
     GROUP BY m.user_id,u.login_name
     ORDER BY sharedPoints DESC,monthPoints DESC,m.user_id`).bind(h,begin,end).all()
   const week=tokyoWeekWindow()
-  const [own,totals,streakDays,monthProgress,monthAwards]=await Promise.all([
+  const [own,totals,monthProgress,monthAwards]=await Promise.all([
     db.prepare(`SELECT
       COALESCE(SUM(points),0)
       +COALESCE((SELECT SUM(a.delta) FROM completion_point_adjustments a WHERE a.household_id=?1 AND a.earner_user_id=?2 AND a.visibility='private' AND ${pointYearPredicate('a.earned_at')}),0)
@@ -108,29 +108,14 @@ export async function pointsRoute(request,db,session){
       + (SELECT COALESCE(SUM(points),0) FROM shopping_joint_credits WHERE household_id=?1 AND user_id=?2 AND ${pointYearPredicate('earned_at')})
       + (SELECT COALESCE(SUM(points),0) FROM dual_completion_splits WHERE household_id=?1 AND user_id=?2 AND ${pointYearPredicate('earned_at')})
       + (SELECT COALESCE(SUM(points),0) FROM trip_completion_rewards WHERE household_id=?1 AND user_id=?2 AND ${pointYearPredicate('awarded_at')}) AS earned,
-      (SELECT COALESCE(SUM(points),0) FROM completion_points
-        WHERE household_id=?1 AND earner_user_id=?2
-          AND visibility='household' AND ${pointYearPredicate('earned_at')})
-      + (SELECT COALESCE(SUM(delta),0) FROM completion_point_adjustments WHERE household_id=?1 AND earner_user_id=?2 AND visibility='household' AND ${pointYearPredicate('earned_at')})
-      + (SELECT COALESCE(SUM(points),0) FROM shopping_completion_points WHERE household_id=?1 AND earner_user_id=?2 AND visibility='household' AND ${pointYearPredicate('earned_at')})
-      + (SELECT COALESCE(SUM(points),0) FROM shopping_joint_credits WHERE household_id=?1 AND user_id=?2 AND visibility='household' AND ${pointYearPredicate('earned_at')})
-      + (SELECT COALESCE(SUM(points),0) FROM dual_completion_splits WHERE household_id=?1 AND user_id=?2 AND visibility='household' AND ${pointYearPredicate('earned_at')})
-      + (SELECT COALESCE(SUM(points),0) FROM trip_completion_rewards WHERE household_id=?1 AND user_id=?2 AND visibility='household' AND ${pointYearPredicate('awarded_at')}) AS householdEarned,
-      (SELECT COALESCE(SUM(points),0) FROM completion_points
-        WHERE household_id=?1 AND earner_user_id=?2 AND kind='routine' AND ${pointYearPredicate('earned_at')})
-      + (SELECT COALESCE(SUM(delta),0) FROM completion_point_adjustments WHERE household_id=?1 AND earner_user_id=?2 AND kind='routine' AND ${pointYearPredicate('earned_at')})
-      + (SELECT COALESCE(SUM(points),0) FROM dual_completion_splits WHERE household_id=?1 AND user_id=?2 AND kind='routine' AND ${pointYearPredicate('earned_at')}) AS routineEarned,
       (SELECT COALESCE(SUM(points),0) FROM goal_completion_rewards WHERE household_id=?1 AND user_id=?2 AND ${pointYearPredicate('awarded_at')}) AS savingsBonus,
       (SELECT COALESCE(SUM(points),0) FROM trip_completion_rewards WHERE household_id=?1 AND user_id=?2 AND ${pointYearPredicate('awarded_at')}) AS travelBonus,
       (SELECT COALESCE(SUM(points),0) FROM monthly_achievement_credits WHERE household_id=?1 AND user_id=?2 AND month_on>=strftime('%Y-01','now','+9 hours')) AS achievementBonus,
       (SELECT COALESCE(SUM(prize_points+COALESCE(prize_bonus_points,0)-
         CASE WHEN ticket_coupon_id IS NULL THEN cost_points ELSE 0 END),0) FROM household_lottery_draws
         WHERE household_id=?1 AND user_id=?2 AND ${pointYearPredicate('created_at')}) AS lotteryNetPoints,
-      (SELECT COUNT(*) FROM completion_points WHERE household_id=?1 AND earner_user_id=?2 AND kind='routine' AND ${pointYearPredicate('earned_at')}) AS routineDone,
       (SELECT COALESCE(SUM(points),0) FROM weekly_challenge_awards
         WHERE household_id=?1 AND user_id=?2 AND ${pointYearPredicate('awarded_at')}) AS bonus,
-      (SELECT COUNT(*) FROM weekly_challenge_awards
-        WHERE household_id=?1 AND user_id=?2 AND ${pointYearPredicate('awarded_at')}) AS weeksWon,
       (SELECT COALESCE(SUM(points_spent),0) FROM reward_redemptions
         WHERE household_id=?1 AND redeemed_by=?2 AND ${pointYearPredicate('created_at')}) AS directSpent,
       (SELECT COALESCE(SUM(c.points),0) FROM reward_group_contributions c
@@ -139,23 +124,7 @@ export async function pointsRoute(request,db,session){
           AND g.status<>'cancelled' AND ${pointYearPredicate('c.created_at')}) AS groupSpent,
       (SELECT COUNT(*) FROM completion_points
         WHERE household_id=?1 AND earner_user_id=?2
-        AND visibility='household' AND earned_at>=?3 AND earned_at<?4 AND ${pointYearPredicate('earned_at')}) AS weekDone,
-      (SELECT COUNT(*) FROM completion_points cp
-        LEFT JOIN tasks t ON cp.kind='task' AND cp.source_id=t.id
-          AND t.household_id=cp.household_id
-        LEFT JOIN routines r ON cp.kind='routine' AND cp.source_id=r.id
-          AND r.household_id=cp.household_id
-        WHERE cp.household_id=?1 AND cp.earner_user_id=?2
-          AND EXISTS(SELECT 1 FROM family_profiles fp
-            WHERE fp.household_id=cp.household_id AND fp.type='pet'
-            AND fp.archived_at IS NULL
-            AND fp.id=COALESCE(t.subject_profile_id,r.subject_profile_id))
-        ) AS petCare,
-      ${householdWalletSql('?1','?2')} AS availableNow`).bind(h,u,week.begin,week.end).first(),
-    db.prepare(`SELECT DISTINCT date(earned_at,'+9 hours') AS day
-      FROM completion_points WHERE household_id=?1 AND earner_user_id=?2
-        AND date(earned_at,'+9 hours')>=date('now','+9 hours','-90 days')
-      ORDER BY day DESC LIMIT 92`).bind(h,u).all(),
+        AND visibility='household' AND earned_at>=?3 AND earned_at<?4 AND ${pointYearPredicate('earned_at')}) AS weekDone`).bind(h,u,week.begin,week.end).first(),
     db.prepare(`SELECT task_done AS taskDone,routine_done AS routineDone,
       pet_care_done AS petCare,longest_streak AS longestStreak,
       weekly_wins AS weeksWon FROM monthly_achievement_progress
@@ -165,6 +134,9 @@ export async function pointsRoute(request,db,session){
       WHERE household_id=?1 AND user_id=?2 AND month_on=?3`)
       .bind(h,u,month).all()
   ])
+  // The member query already evaluates the exact spending wallet. Reuse this
+  // request's result instead of scanning the same financial ledger a second time.
+  const ownMember=(members.results||[]).find(row=>row.userId===u)
   const earned=Number(totals?.earned||0),bonus=Number(totals?.bonus||0)
   const savingsBonus=Number(totals?.savingsBonus||0)
   const achievementBonus=Number(totals?.achievementBonus||0)
@@ -199,8 +171,8 @@ export async function pointsRoute(request,db,session){
     experience,earnedPoints:earned,weeklyBonusPoints:bonus,
     savingsBonusPoints:savingsBonus,travelBonusPoints:Number(totals?.travelBonus||0),achievementBonusPoints:achievementBonus,
     lotteryNetPoints:Number(totals?.lotteryNetPoints||0),spentPoints:spent,
-    availablePoints:Math.max(0,Number(totals?.availableNow||0)),
-    householdEarnedPoints:Number((members.results||[]).find(row=>row.userId===u)?.sharedPoints||0),
+    availablePoints:Math.max(0,Number(ownMember?.availablePoints)||0),
+    householdEarnedPoints:Number(ownMember?.sharedPoints||0),
     ownLevel:pointLevel(experience),badges,
     challenge:{weekOn:week.weekOn,completed:Number(totals?.weekDone||0),
       target:10,bonus:30,achieved:Number(totals?.weekDone||0)>=10}
