@@ -45,3 +45,11 @@ test('private loader scopes to the current owner and suppresses already-delivere
  assert.equal((await loadCreditCardSpendingAlertEvents(deliveredEnv,
   {user_id:'owner',household_id:'home'},'2026-12-02')).length,0)
 })
+
+test('Today notifications labels and opens credit card spending alerts in Kakeibo',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const source=readFileSync(new URL('../src/components/TodayNotifications.vue',import.meta.url),'utf8')
+ assert.match(source,/isCreditCardSpendingAlert/)
+ assert.match(source,/if\(isCreditCardSpendingAlert\(item\)\)\{\s*window\.open\('https:\/\/kakeibo-f17\.pages\.dev\//)
+ assert.match(source,/return '信用卡消费预警'/)
+})
