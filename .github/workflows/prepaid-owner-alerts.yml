@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'worker/prepaid-alerts.js'
+      - 'worker/credit-card-spending-alerts.js'
+      - 'migrations/0068_credit_card_spending_alert_deliveries.sql'
+      - 'tests/credit-card-spending-alerts.test.mjs'
       - 'worker/webpush.js'
       - 'migrations/0066_prepaid_owner_alert_observations.sql'
       - 'src/components/TodayNotifications.vue'
@@ -20,5 +23,6 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: node --test tests/prepaid-owner-alerts.test.mjs
+      - run: node --test tests/prepaid-owner-alerts.test.mjs tests/credit-card-spending-alerts.test.mjs
+      - run: python3 scripts/check_migrations.py
       - run: npm run build
