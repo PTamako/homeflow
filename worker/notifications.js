@@ -11,6 +11,17 @@ const CURSOR=/^(?:[01]\|)?\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\|[0-9a-f-]{36}$/i
 const LEDGER_KEY=/^scheduled:system:(?:kakeibo:|prepaid-(?:low|high)-balance-|credit-card-spending-)/
 const noticePriority=item=>item.kind==='system'&&LEDGER_KEY.test(item.dedupeKey||'')?0:1
 
+// The retired lower-limit milestone fired at amount >= lower, the opposite of
+// the current below-lower condition. Hide those false alarms even when already
+// read or pushed, while retaining stored history and annual delivery markers.
+// Apply before pagination and consistently to counts, focus and read actions.
+const retiredLowerKey='scheduled:system:credit-card-spending-lower-'
+const belowLowerKey=retiredLowerKey+'below-'
+// Exact prefixes avoid D1's bounded LIKE/GLOB pattern length.
+const visibleNoticeSql=(prefix='')=>`NOT (${prefix}kind='system'
+  AND substr(COALESCE(${prefix}dedupe_key,''),1,${retiredLowerKey.length})='${retiredLowerKey}'
+  AND substr(COALESCE(${prefix}dedupe_key,''),1,${belowLowerKey.length})<>'${belowLowerKey}')`
+
 // One record per *logical* push, not per subscribed device.
 export async function saveNotification(db,item){
   const day=item.localDay||jstNotificationDay()
@@ -112,7 +123,7 @@ export async function notificationsRoute(request,db,path,session){
     if(request.method!=='GET')return json({error:'method_not_allowed'},405)
     const summary=await db.prepare(`SELECT COUNT(*) AS count FROM notification_inbox
       WHERE household_id=?1 AND recipient_user_id=?2 AND local_day=?3
-        AND read_at IS NULL`).bind(session.household_id,session.user_id,day).first()
+        AND read_at IS NULL AND ${visibleNoticeSql()}`).bind(session.household_id,session.user_id,day).first()
     return json({day,unreadCount:Number(summary?.count||0)})
   }
   // One click marks every unread notice in today's inbox, including unloaded pages.
@@ -122,11 +133,11 @@ export async function notificationsRoute(request,db,path,session){
     const updated=await db.prepare(`UPDATE notification_inbox
       SET read_at=CURRENT_TIMESTAMP
       WHERE household_id=?1 AND recipient_user_id=?2 AND local_day=?3
-        AND read_at IS NULL`)
+        AND read_at IS NULL AND ${visibleNoticeSql()}`)
       .bind(session.household_id,session.user_id,day).run()
     const remaining=await db.prepare(`SELECT COUNT(*) AS count FROM notification_inbox
       WHERE household_id=?1 AND recipient_user_id=?2 AND local_day=?3
-        AND read_at IS NULL`)
+        AND read_at IS NULL AND ${visibleNoticeSql()}`)
       .bind(session.household_id,session.user_id,day).first()
     return json({ok:true,markedCount:Number(updated.meta?.changes||0),
       unreadCount:Number(remaining?.count||0)})
@@ -169,6 +180,7 @@ export async function notificationsRoute(request,db,path,session){
        JOIN users r ON r.id=n.recipient_user_id`
     const sql=`${select}
        WHERE n.household_id=?1 AND n.local_day=?2 AND ${column}=?3
+       AND ${visibleNoticeSql('n.')}
        ${view==='sent'?"AND (n.dedupe_key IS NULL OR n.dedupe_key NOT LIKE 'lottery:%' OR n.recipient_user_id<>n.sender_user_id)":''}
        ${before?beforeWhere:''}
        ORDER BY ${orderBy} LIMIT 6`
@@ -179,12 +191,12 @@ export async function notificationsRoute(request,db,path,session){
       [session.household_id,day,session.user_id]))
     const unread=db.prepare(`SELECT COUNT(*) AS count FROM notification_inbox
       WHERE household_id=?1 AND recipient_user_id=?2 AND local_day=?3
-        AND read_at IS NULL`)
+        AND read_at IS NULL AND ${visibleNoticeSql()}`)
       .bind(session.household_id,session.user_id,day)
     // The extra lookup runs only for a clicked push deep-link, not regular page loads.
     const focused=focus?db.prepare(`${select}
       WHERE n.id=?1 AND n.household_id=?2 AND n.recipient_user_id=?3
-        AND n.local_day=?4 LIMIT 1`)
+        AND n.local_day=?4 AND ${visibleNoticeSql('n.')} LIMIT 1`)
       .bind(focus,session.household_id,session.user_id,day):null
     const [result,summary,focusResult]=await db.batch(focused?[query,unread,focused]:[query,unread])
     const rows=result.results||[],items=rows.slice(0,PAGE_SIZE)
@@ -216,7 +228,7 @@ export async function notificationsRoute(request,db,path,session){
     const result=await db.prepare(`UPDATE notification_inbox
       SET read_at=${markUnread?'NULL':'COALESCE(read_at,CURRENT_TIMESTAMP)'}
       WHERE id=?1 AND household_id=?2 AND recipient_user_id=?3
-      AND local_day=?4
+      AND local_day=?4 AND ${visibleNoticeSql()}
       ${guarded?"AND COALESCE(last_completion_key,'')=?5":''}`)
       .bind(match[1],session.household_id,session.user_id,day,
         ...(guarded?[expectedCompletionKey||'']:[])).run()
@@ -225,7 +237,7 @@ export async function notificationsRoute(request,db,path,session){
     if(!result.meta?.changes)return json({error:guarded?'notification_changed':'not_found'},guarded?409:404)
     const count=await db.prepare(`SELECT COUNT(*) AS count FROM notification_inbox
       WHERE household_id=?1 AND recipient_user_id=?2 AND local_day=?3
-        AND read_at IS NULL`)
+        AND read_at IS NULL AND ${visibleNoticeSql()}`)
       .bind(session.household_id,session.user_id,day).first()
     return json({ok:true,notificationId:match[1],read:!markUnread,unreadCount:Number(count?.count||0)})
   }

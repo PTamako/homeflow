@@ -13,7 +13,8 @@ function setup(){
  const sqlite=new DatabaseSync(':memory:')
  sqlite.exec(`CREATE TABLE notification_inbox (
    id TEXT PRIMARY KEY, household_id TEXT NOT NULL,
-   recipient_user_id TEXT NOT NULL, local_day TEXT NOT NULL, read_at TEXT)`)
+   recipient_user_id TEXT NOT NULL, local_day TEXT NOT NULL, read_at TEXT,
+   kind TEXT NOT NULL DEFAULT 'task',dedupe_key TEXT)`)
  const put=sqlite.prepare(`INSERT INTO notification_inbox
   (id,household_id,recipient_user_id,local_day,read_at) VALUES (?,?,?,?,?)`)
  put.run(id(1),'family-a','recipient-a',day,null)
