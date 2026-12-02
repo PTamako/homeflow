@@ -8,7 +8,7 @@ const UUID=/^[0-9a-f-]{36}$/i
 const CURSOR=/^(?:[01]\|)?\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\|[0-9a-f-]{36}$/i
 // Financial reminders lead the received inbox across pages, not just within
 // the first five visible items. Household/recipient filters stay unchanged.
-const LEDGER_KEY=/^scheduled:system:(?:kakeibo:|prepaid-(?:low|high)-balance-)/
+const LEDGER_KEY=/^scheduled:system:(?:kakeibo:|prepaid-(?:low|high)-balance-|credit-card-spending-)/
 const noticePriority=item=>item.kind==='system'&&LEDGER_KEY.test(item.dedupeKey||'')?0:1
 
 // One record per *logical* push, not per subscribed device.
@@ -97,7 +97,11 @@ export async function findScheduledNotification(db,{householdId,recipientId,kind
 
 // Called in the existing 06:00 JST schedule, not on every page request.
 export async function purgeOldNotifications(db,now=Date.now()){
-  return db.prepare('DELETE FROM notification_inbox WHERE local_day<?1')
+  // An unread credit-card alert held by quiet hours or a failed Push keeps its
+  // original ID for bounded catch-up. Other notifications remain daily-only.
+  return db.prepare(`DELETE FROM notification_inbox WHERE local_day<?1
+    AND NOT (kind='system' AND COALESCE(dedupe_key,'') LIKE 'scheduled:system:credit-card-spending-%'
+      AND sent_devices=0 AND read_at IS NULL AND local_day>=date(?1,'-7 days'))`)
     .bind(jstNotificationDay(now)).run()
 }
 export async function notificationsRoute(request,db,path,session){
@@ -144,6 +148,7 @@ export async function notificationsRoute(request,db,path,session){
       n.dedupe_key LIKE 'scheduled:system:kakeibo:%'
       OR n.dedupe_key LIKE 'scheduled:system:prepaid-low-balance-%'
       OR n.dedupe_key LIKE 'scheduled:system:prepaid-high-balance-%'
+      OR n.dedupe_key LIKE 'scheduled:system:credit-card-spending-%'
       ) THEN 0 ELSE 1 END`
     const beforeWhere=view==='received'
       ?`AND (${prioritySql}>?4 OR (${prioritySql}=?4 AND

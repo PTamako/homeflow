@@ -3,6 +3,7 @@ import {remindersRoute,reminderDeliveryKey} from './reminders.js'
 import {jstNotificationDay,saveNotification,ensureScheduledNotification,existingScheduledDedupeKeys,findScheduledNotification} from './notifications.js'
 import {kakeiboBillReminderEvents,shouldCheckKakeiboBillsAtHour} from './kakeibo-bill-reminders.js'
 import {loadPrepaidOwnerAlertEvents} from './prepaid-alerts.js'
+import {loadCreditCardSpendingAlertEvents,ensureCreditCardSpendingNotification} from './credit-card-spending-alerts.js'
 
 const encoder=new TextEncoder()
 const bytes=(...parts)=> {
@@ -457,10 +458,14 @@ export async function runPushSchedule(env,now=Date.now()){
       console.warn('homeflow_personal_wallet_alerts_unavailable')
       return []
     })
-    if(!response.ok&&!annualExpiry&&!couponEvents.length&&!billEvents.length&&!walletEvents.length)continue
+    const creditCardEvents=await loadCreditCardSpendingAlertEvents(env,member,day).catch(()=>{
+      console.warn('homeflow_credit_card_spending_alerts_unavailable')
+      return []
+    })
+    if(!response.ok&&!annualExpiry&&!couponEvents.length&&!billEvents.length&&!walletEvents.length&&!creditCardEvents.length)continue
     const data=response.ok?await response.json():{items:[],quietHours:null}
-    const scheduledData={...data,items:[
-      ...(annualExpiry?[annualExpiry]:[]),...couponEvents,...billEvents,...walletEvents,...(data.items||[])]}
+    const scheduledData={...data,allowScheduledPush:response.ok,items:[
+      ...(annualExpiry?[annualExpiry]:[]),...couponEvents,...billEvents,...walletEvents,...creditCardEvents,...(data.items||[])]}
     remindersCache.set(member.user_id,scheduledData)
     // Only one indexed lookup per member in the hourly catch-up phase.
     // If lookup fails, the idempotent INSERT remains a safe fallback.
@@ -474,7 +479,7 @@ export async function runPushSchedule(env,now=Date.now()){
     for(const event of scheduledData.items){
       const key=reminderDeliveryKey(event)
       const logicalKey=member.user_id+':'+key
-      const notificationId=await scheduledNotificationId(member.user_id,day,logicalKey)
+      const notificationId=await scheduledNotificationId(member.user_id,event.deliveryDay||day,logicalKey)
       notificationIds.set(logicalKey,notificationId)
       const message=event.message||(event.kind==='anniversary'?'家庭重要日子提醒':
         event.daysBefore?'提前 '+event.daysBefore+' 天提醒':
@@ -483,16 +488,32 @@ export async function runPushSchedule(env,now=Date.now()){
         id:notificationId,householdId:member.household_id,recipientId:member.user_id,
         kind:['task','routine','shopping'].includes(event.kind)?event.kind:'system',
         sourceId:event.id==='annual-points-expiry'?null:event.id,title:event.title,message,localDay:day,dedupeKey:'scheduled:'+key,
-        deliveryReason:quietAtHour(data.quietHours,hour)?'quiet':'app_only'
+        deliveryReason:quietAtHour(data.quietHours,hour)?'quiet':'app_only',
+        ...(event.alertOnceKey?{alertOnceKey:event.alertOnceKey,
+          alertRegistrationNeeded:event.alertRegistrationNeeded,
+          existingNotificationId:event.existingNotificationId,
+          advanceFromDay:event.advanceFromDay,deliveryDay:event.deliveryDay}:{})
       })
     }
   }
   // Write each scheduled notice before sending to devices, not afterwards.
-  for(const notice of scheduledNotices.values()){
+  for(const [logicalKey,notice] of scheduledNotices){
     // If the scheduled event already exists, do not send a redundant D1 write.
     // The fallback INSERT still resolves concurrent new events atomically.
+    if(notice.alertOnceKey){
+      try{
+        const result=await ensureCreditCardSpendingNotification(db,notice)
+        if(!result.eligible)notificationIds.delete(logicalKey)
+        if(result.changed){changedHouseholds.add(notice.householdId);inbox++}
+      }catch{
+        notificationIds.delete(logicalKey)
+        console.warn('homeflow_credit_card_notification_registration_failed')
+      }
+      continue
+    }
     if(alreadyRegistered.get(notice.recipientId)?.has(notice.dedupeKey))continue
-    if(await ensureScheduledNotification(db,notice)){
+    const inserted=await ensureScheduledNotification(db,notice)
+    if(inserted){
       changedHouseholds.add(notice.householdId)
       inbox++
     }
@@ -502,6 +523,8 @@ export async function runPushSchedule(env,now=Date.now()){
     if(!endpointAllowed(sub.endpoint)||!validKeys({p256dh:sub.p256dh,auth:sub.auth_secret}))continue
     if(!remindersCache.has(sub.user_id))continue
     const data=remindersCache.get(sub.user_id)
+    // A failed preferences read must not bypass the member's quiet hours.
+    if(data.allowScheduledPush===false)continue
     // Respect quiet hours for every push, including year-end points alerts.
     // Inbox rows are still persisted; unsent pushes catch up on the next
     // eligible Cron run, subject to the existing per-device 20-event limit.
@@ -513,6 +536,7 @@ export async function runPushSchedule(env,now=Date.now()){
       const logicalKey=sub.user_id+':'+key
       if(!notificationIds.has(logicalKey))continue
       const notificationId=notificationIds.get(logicalKey)
+      const deliveryDay=event.deliveryDay||day
       // Single atomic claim: sent/gone deliveries never replay, while stale
       // failed/claimed attempts may be reclaimed without extra SELECTs.
       const claim=await db.prepare(`INSERT INTO notification_deliveries
@@ -523,7 +547,7 @@ export async function runPushSchedule(env,now=Date.now()){
         WHERE notification_deliveries.status IN ('failed','claimed')
           AND notification_deliveries.attempts < 3
           AND notification_deliveries.updated_at <= datetime('now','-15 minutes')`)
-        .bind(sub.endpoint_hash,key,day).run()
+        .bind(sub.endpoint_hash,key,deliveryDay).run()
       if(!claim.meta?.changes)continue
       attemptsForDevice++
       checked++
@@ -553,7 +577,7 @@ export async function runPushSchedule(env,now=Date.now()){
         SET status=?1,status_code=?2,attempts=MIN(3,attempts+?6),
           updated_at=CURRENT_TIMESTAMP
         WHERE endpoint_hash=?3 AND notification_key=?4 AND sent_on=?5`)
-        .bind(result,status,sub.endpoint_hash,key,day,extraAttempts).run()
+        .bind(result,status,sub.endpoint_hash,key,deliveryDay,extraAttempts).run()
       if(result==='gone'){
         await db.prepare('DELETE FROM push_subscriptions WHERE endpoint_hash=?1').bind(sub.endpoint_hash).run()
         break
@@ -566,7 +590,7 @@ export async function runPushSchedule(env,now=Date.now()){
     if(!notice)continue
     const totals=await scheduledDeliveryTotals(db,{
       householdId:notice.householdId,recipientId:notice.recipientId,
-      key:notice.dedupeKey.slice('scheduled:'.length),day
+      key:notice.dedupeKey.slice('scheduled:'.length),day:notice.deliveryDay||day
     })
     if(totals.sent||totals.failed){
       await saveNotification(db,{...notice,

@@ -7,9 +7,11 @@ import {tasksRoute} from '../worker/tasks.js'
 import {tripsRoute} from '../worker/trips.js'
 import {archiveFilter,goalPeriodArchiveRoute} from '../worker/goal-period-archive.js'
 
-const currentDay=new Date(Date.now()+9*3600000).toISOString().slice(0,10)
-const year=currentDay.slice(0,4)
-const month=currentDay.slice(5,7)
+// Keep the history window and fixture in the same month, including the first
+// day of a new month. SQLite evaluates "now" independently from JavaScript.
+const archiveDay=new Date(Date.now()+9*3600000-86400000).toISOString().slice(0,10)
+const year=archiveDay.slice(0,4)
+const month=archiveDay.slice(5,7)
 const session={household_id:'house',user_id:'alice'}
 const url=(path,outcome)=>'https://homeflow.invalid/api/'+path+
   '?limit=5&scope=history&year='+year+'&month='+month+'&outcome='+outcome
@@ -42,14 +44,14 @@ test('completed and missed one-off tasks are filtered by SQL before page limit',
    title TEXT,assignee_user_id TEXT,second_assignee_user_id TEXT,bonus_points INTEGER,
    subject_profile_id TEXT,health_record_type TEXT,remind_enabled INTEGER,reminder_only INTEGER DEFAULT 0)`)
   const inserts=[
-   ['00000000-0000-4000-8000-000000000001','finished','2026-11-01','2026-11-05T07:00:00Z','alice'],
-   ['00000000-0000-4000-8000-000000000002','missed','2026-11-01',null,'alice'],
-   ['00000000-0000-4000-8000-000000000003','another users private','2026-11-01','2026-11-05T07:00:00Z','bob']
+   ['00000000-0000-4000-8000-000000000001','finished',archiveDay,archiveDay+'T07:00:00Z','alice'],
+   ['00000000-0000-4000-8000-000000000002','missed',archiveDay,null,'alice'],
+   ['00000000-0000-4000-8000-000000000003','another users private',archiveDay,archiveDay+'T07:00:00Z','bob']
   ]
   const insert=sqlite.prepare(`INSERT INTO tasks
    (id,title,due_on,completed_at,creator_user_id,household_id,visibility,
     created_at,updated_at,notes)
-   VALUES(?1,?2,?3,?4,?5,'house',?6,'2026-11-01','2026-11-05','')`)
+   VALUES(?1,?2,?3,?4,?5,'house',?6,?3,?3,'')`)
   for(const [id,title,due,done,owner] of inserts)
    insert.run(id,title,due,done,owner,owner==='bob'?'private':'household')
   const db=dbAdapter(sqlite)
@@ -61,7 +63,8 @@ test('completed and missed one-off tasks are filtered by SQL before page limit',
   assert.deepEqual(await get('completed'),['finished'])
   assert.deepEqual(await get('missed'),['missed'])
   assert.deepEqual(await get('skipped'),[])
-  assert.deepEqual(await get('all'),['finished','missed'])
+  // Missed tasks use their due day's end, later than the 07:00 completion.
+  assert.deepEqual(await get('all'),['missed','finished'])
  }finally{sqlite.close()}
 })
 

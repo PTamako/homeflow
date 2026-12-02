@@ -206,9 +206,12 @@ const isPrepaidAlert=(item:Notice)=>item.kind==='system'&&
   item.dedupeKey?.startsWith('scheduled:system:prepaid-high-balance-'))
 const isKakeiboBill=(item:Notice)=>item.kind==='system'&&
   !!item.dedupeKey?.startsWith('scheduled:system:kakeibo:')
+const isCreditCardSpendingAlert=(item:Notice)=>item.kind==='system'&&
+  !!item.dedupeKey?.startsWith('scheduled:system:credit-card-spending-')
 function ledgerNoticeLabel(item:Notice){
  if(isPrepaidAlert(item))return '记账本预警'
  if(isKakeiboBill(item))return '记账本'
+ if(isCreditCardSpendingAlert(item))return '信用卡消费预警'
  return ''
 }
 // Keep notification content intact in D1 / Push; shorten only the wallet
@@ -223,6 +226,11 @@ async function open(item:Notice){
  // Open immediately while the user gesture is active (iOS may block popups
  // opened only after the asynchronous mark-read request).
  if(isPrepaidAlert(item)||isKakeiboBill(item)){
+  window.open('https://kakeibo-f17.pages.dev/','_blank','noopener,noreferrer')
+  if(view.value==='received')await markRead(item)
+  return
+ }
+ if(isCreditCardSpendingAlert(item)){
   window.open('https://kakeibo-f17.pages.dev/','_blank','noopener,noreferrer')
   if(view.value==='received')await markRead(item)
   return
