@@ -462,7 +462,7 @@ export async function runPushSchedule(env,now=Date.now()){
       console.warn('homeflow_credit_card_spending_alerts_unavailable')
       return []
     })
-    if(!response.ok&&!annualExpiry&&!couponEvents.length&&!billEvents.length&&!walletEvents.length)continue
+    if(!response.ok&&!annualExpiry&&!couponEvents.length&&!billEvents.length&&!walletEvents.length&&!creditCardEvents.length)continue
     const data=response.ok?await response.json():{items:[],quietHours:null}
     const scheduledData={...data,items:[
       ...(annualExpiry?[annualExpiry]:[]),...couponEvents,...billEvents,...walletEvents,...creditCardEvents,...(data.items||[])]}
@@ -488,7 +488,8 @@ export async function runPushSchedule(env,now=Date.now()){
         id:notificationId,householdId:member.household_id,recipientId:member.user_id,
         kind:['task','routine','shopping'].includes(event.kind)?event.kind:'system',
         sourceId:event.id==='annual-points-expiry'?null:event.id,title:event.title,message,localDay:day,dedupeKey:'scheduled:'+key,
-        deliveryReason:quietAtHour(data.quietHours,hour)?'quiet':'app_only'
+        deliveryReason:quietAtHour(data.quietHours,hour)?'quiet':'app_only',
+        ...(event.alertOnceKey?{alertOnceKey:event.alertOnceKey}:{})
       })
     }
   }
@@ -497,7 +498,13 @@ export async function runPushSchedule(env,now=Date.now()){
     // If the scheduled event already exists, do not send a redundant D1 write.
     // The fallback INSERT still resolves concurrent new events atomically.
     if(alreadyRegistered.get(notice.recipientId)?.has(notice.dedupeKey))continue
-    if(await ensureScheduledNotification(db,notice)){
+    const inserted=await ensureScheduledNotification(db,notice)
+    if(notice.alertOnceKey){
+      await db.prepare(`INSERT OR IGNORE INTO credit_card_spending_alert_deliveries
+        (household_id,recipient_user_id,alert_key) VALUES(?1,?2,?3)`)
+        .bind(notice.householdId,notice.recipientId,notice.alertOnceKey).run()
+    }
+    if(inserted){
       changedHouseholds.add(notice.householdId)
       inbox++
     }
