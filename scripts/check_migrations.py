@@ -153,6 +153,7 @@ added_columns={
   "reminder_preferences":{"quiet_start_hour","quiet_end_hour"},
   "notification_deliveries":{"attempts"},
   "notification_inbox":{"local_day","read_at","sent_devices","failed_devices","dedupe_key","last_completion_key"},
+  "credit_card_spending_alert_deliveries":{"triggered_on","period_end","inbox_registered"},
   "goal_period_settlements":{"settlement_origin"},
   "reward_items":{"goal_credit_yen"},
   "reward_redemptions":{"credited_wish_id","credited_goal_id","goal_credit_yen","wish_title_snapshot","shop_coupon_id","coupon_quantity"},

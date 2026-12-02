@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {readFileSync,readdirSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import {rewardsRoute} from '../worker/rewards.js'
 import {tasksRoute} from '../worker/tasks.js'
@@ -11,7 +11,10 @@ import {annualPointLedgerSql,pointsHistoryRoute,jstYearWindow} from '../worker/p
 const source=readFileSync(new URL('../scripts/check_migrations.py',import.meta.url),'utf8')
 const manifests=source.slice(source.indexOf('MIGRATIONS=['),source.indexOf(']\nfiles='))
 const names=[...manifests.matchAll(/"(\d{4}_[^"]+\.sql)"/g)].map(m=>m[1])
-assert.equal(names.length,69)
+assert.ok(names.includes('0034_rewards_shop.sql'))
+assert.equal(new Set(names).size,names.length,'migration names must be unique')
+assert.deepEqual([...names].sort(),readdirSync(new URL('../migrations/',import.meta.url))
+ .filter(name=>name.endsWith('.sql')).sort(),'reward fixtures must apply the complete migration manifest')
 function fixture(){
  const sqlite=new DatabaseSync(':memory:')
  sqlite.exec('PRAGMA foreign_keys=ON')

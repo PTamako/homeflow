@@ -85,7 +85,9 @@ test('old notification cleanup cannot delete any task or plan rows',async()=>{
   run:async()=>({meta:{changes:3}})
  }}}}}
  await purgeOldNotifications(db,Date.parse('2026-11-05T21:00:00Z'))
- assert.match(queries[0].sql,/^DELETE FROM notification_inbox WHERE local_day<\?1$/)
+ assert.match(queries[0].sql,/^DELETE FROM notification_inbox WHERE local_day<\?1/)
+ assert.match(queries[0].sql,/credit-card-spending-%/)
+ assert.match(queries[0].sql,/sent_devices=0 AND read_at IS NULL/)
  assert.equal(queries[0].args[0],'2026-11-06')
 })
 

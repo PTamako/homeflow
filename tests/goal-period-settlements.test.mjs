@@ -111,7 +111,8 @@ test('Today consolidates missing settlement periods into one reminder and no ove
  assert.equal(data.goalReviews[0].pendingCount,2)
  assert.equal(data.goalReviews[0].periodKey,'2026-09')
 })
-test('settlement API rejects non-creator and does not settle current month',async()=>{
+test('settlement API rejects non-creator and does not settle current month',async t=>{
+ t.mock.method(Date,'now',()=>Date.parse('2026-11-05T03:00:00Z'))
  const {env,outgoing}=fixture(90000)
  const endpoint='/api/goals/'+ID+'/periods/settle'
  const member=await goalPeriodsRoute(req(endpoint,'POST',{periodKey:'2026-10'}),
