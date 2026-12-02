@@ -497,7 +497,14 @@ export async function runPushSchedule(env,now=Date.now()){
   for(const notice of scheduledNotices.values()){
     // If the scheduled event already exists, do not send a redundant D1 write.
     // The fallback INSERT still resolves concurrent new events atomically.
-    if(alreadyRegistered.get(notice.recipientId)?.has(notice.dedupeKey))continue
+    if(alreadyRegistered.get(notice.recipientId)?.has(notice.dedupeKey)){
+      if(notice.alertOnceKey){
+        await db.prepare(`INSERT OR IGNORE INTO credit_card_spending_alert_deliveries
+          (household_id,recipient_user_id,alert_key) VALUES(?1,?2,?3)`)
+          .bind(notice.householdId,notice.recipientId,notice.alertOnceKey).run()
+      }
+      continue
+    }
     const inserted=await ensureScheduledNotification(db,notice)
     if(notice.alertOnceKey){
       await db.prepare(`INSERT OR IGNORE INTO credit_card_spending_alert_deliveries
