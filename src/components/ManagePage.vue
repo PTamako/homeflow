@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {sessionFetch as fetch} from '../session-fetch.mjs'
-import {ref,watch} from 'vue'
+import {onBeforeUnmount,ref,watch} from 'vue'
 import AppIcon from './AppIcon.vue'
 import BackupPanel from './BackupPanel.vue'
 import SecurityPanel from './SecurityPanel.vue'
@@ -23,20 +23,32 @@ const pushStatus=ref<'enabled'|'disabled'|'unavailable'|null>(null)
 const {toast,notify}=usePageToast()
 // An invitation is a bearer credential. Clear its visible value when leaving
 // Management; fetching or creating a new one always requires an explicit tap.
+let invitationGeneration=0
+function clearInvitation(){
+ invitationGeneration++
+ invitation.value='';inviteError.value='';inviting.value=false
+}
+function currentInvitationRequest(generation:number){
+ return generation===invitationGeneration&&props.active&&props.isOwner&&section.value==='family'
+}
 watch(()=>props.active,active=>{
- if(!active){invitation.value='';inviteError.value=''}
+ if(!active)clearInvitation()
  if(!active)pushStatus.value=null
  if(!active)reminderRulesOpen.value=false
  if(!active)section.value='personal'
 })
 watch(()=>props.isOwner,isOwner=>{
+ if(!isOwner)clearInvitation()
  if(!isOwner)section.value='personal'
 })
 watch(section,value=>{
- if(value!=='family'){invitation.value='';inviteError.value=''}
+ if(value!=='family')clearInvitation()
 })
+watch(()=>props.userId,clearInvitation)
+onBeforeUnmount(clearInvitation)
 async function generateInvite(){
- if(!props.isOwner||inviting.value)return
+ if(!props.active||!props.isOwner||section.value!=='family'||inviting.value)return
+ const generation=++invitationGeneration
  inviting.value=true;inviteError.value='';invitation.value=''
  try{
   const response=await fetch('/api/auth/invitations',{
@@ -44,12 +56,15 @@ async function generateInvite(){
    body:'{}',cache:'no-store'
   })
   const result=await response.json()
+  // Leaving and returning does not revive a request from the earlier visit.
+  // The same rule protects slow bodies and late errors, not just headers.
+  if(!currentInvitationRequest(generation))return
   if(!response.ok)throw Error(result?.error||'生成邀请码失败')
   invitation.value=String(result.invitationCode||'')
   if(!invitation.value)throw Error('未收到邀请码')
   notify('已生成一次性邀请码')
- }catch(e){inviteError.value=(e as Error).message}
- finally{inviting.value=false}
+ }catch(e){if(currentInvitationRequest(generation))inviteError.value=(e as Error).message}
+ finally{if(generation===invitationGeneration)inviting.value=false}
 }
 </script>
 

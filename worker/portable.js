@@ -2,6 +2,7 @@
 // Export only data CREATED by the requesting user; each family login backs up privately.
 // A restore cannot replace records that already exist, steal ownership, or create new accounts.
 import {json,validDate,readTextBody} from './security.js'
+import {RESTORE_MAX_BYTES,RESTORE_SINGLE_MAX_BYTES,RESTORE_TRIP_MAX_ROW_BYTES} from '../src/restore-chunks.mjs'
 const ID=/^[0-9a-f-]{36}$/i
 const id=x=>typeof x==='string'&&ID.test(x)
 const date=x=>typeof x==='string'&&x.length===10&&validDate(x)
@@ -10,6 +11,37 @@ const str=(x,max)=>typeof x==='string'&&x.length<=max?x:null
 const amount=x=>Number.isSafeInteger(x)&&x>=0&&x<=100000000000
 const signed=x=>Number.isSafeInteger(x)&&Math.abs(x)<=100000000000
 const optionalDate=x=>x===undefined||x===null||x===''||date(x)
+const encoder=new TextEncoder()
+const varintBytes=value=>{
+  let size=1
+  while(value>=128){size++;value=Math.floor(value/128)}
+  return size
+}
+// D1's 2MB cap applies to the entire SQLite record, including its header,
+// not just plan_json. Account for every column we restore and the three
+// defaulted columns (created_at, updated_at, trip_rewarded_at). A missing
+// wish or filtered-out former participant only makes the actual row smaller.
+// https://developers.cloudflare.com/d1/platform/limits/
+// https://www.sqlite.org/fileformat2.html#record_format
+function restoredTripBytes(args){
+  const timestamp='2000-01-01 00:00:00' // CURRENT_TIMESTAMP is always 19 bytes.
+  const values=[...args.slice(0,16),timestamp,timestamp,args[16],args[17],null]
+  let payload=0,header=0
+  for(const value of values){
+    let size=0,serial=0
+    if(typeof value==='string'){
+      size=encoder.encode(value).byteLength;serial=13+2*size
+    }else if(typeof value==='number'){
+      size=value===0||value===1?0:value<=127?1:value<=32767?2:
+        value<=8388607?3:value<=2147483647?4:6
+      serial=size===0?8+value:size===6?5:size
+    }
+    payload+=size;header+=varintBytes(serial)
+  }
+  let prefix=1
+  while(varintBytes(header+prefix)!==prefix)prefix=varintBytes(header+prefix)
+  return payload+header+prefix
+}
 // A portable backup must not rewrite a family member's completion to the
 // account running the restore. Unknown members are rejected by the restore
 // route rather than silently assigning somebody else's credit to the owner.
@@ -133,23 +165,27 @@ function normalized(key,r,h,u) {
         "VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'JPY',?9,?10,?11,?12,?13)",
         [r.id,h,u,v,r.title,r.wish_type,r.status,r.estimated_amount,r.note||'',r.target_on||null,r.deleted_at||null,wishEnabled,wishLead]]
     case 'trips':
-      if(!str(r.title,150)||str(r.destination||'',300)===null||(r.start_on&&!date(r.start_on))||
+      if(!str(r.title,500)||str(r.destination||'',500)===null||(r.start_on&&!date(r.start_on))||
          (r.end_on&&!date(r.end_on))||!amount(r.budget_amount)||
          !['planning','active','completed','cancelled'].includes(r.status)||
-         (r.plan_json!=null&&str(r.plan_json,160000)===null))return null
+         (r.plan_json!=null&&typeof r.plan_json!=='string')||
+         (r.timezone!=null&&str(r.timezone,80)===null)||
+         (r.currency!=null&&(typeof r.currency!=='string'||!/^[A-Z]{3}$/.test(r.currency)))||
+         (r.import_source_key!=null&&str(r.import_source_key,100)===null)||
+         (r.import_hash!=null&&str(r.import_hash,64)===null))return null
       let participants
       try{participants=JSON.parse(r.participant_user_ids||'[]')}catch{return null}
-      if(!Array.isArray(participants)||participants.length>10||!participants.every(x=>typeof x==='string'&&x.length>0&&x.length<=100))return null
+      if(!Array.isArray(participants)||participants.length>20||!participants.every(x=>typeof x==='string'&&x.length>0&&x.length<=100))return null
       if(v==='private')participants=[u]
-      else participants=[...new Set([u,...participants])]
+      else participants=[...new Set(participants.length?participants:[u])]
       return ["INSERT OR IGNORE INTO trips(id,household_id,created_by,visibility,wish_id,title,destination,start_on,end_on,"+
         "timezone,budget_amount,currency,status,import_source_key,import_hash,plan_json,deleted_at,participant_user_ids) "+
         "VALUES(?1,?2,?3,?4,(SELECT id FROM wishes WHERE id=?5 AND household_id=?2 AND created_by=?3),"+
-        "?6,?7,?8,?9,?10,?11,'JPY',?12,?13,?14,?15,?16,"+
+        "?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,"+
         "(SELECT json_group_array(m.user_id) FROM household_members m WHERE m.household_id=?2 "+
-        "AND (m.user_id=?3 OR m.user_id IN (SELECT value FROM json_each(?17)))))",
+        "AND m.user_id IN (SELECT value FROM json_each(?18))))",
         [r.id,h,u,v,id(r.wish_id)?r.wish_id:null,r.title,r.destination||'',r.start_on||null,r.end_on||null,
-         str(r.timezone,70)||'Asia/Tokyo',r.budget_amount,r.status||'planning',r.import_source_key||null,
+         r.timezone||'Asia/Tokyo',r.budget_amount,r.currency||'JPY',r.status||'planning',r.import_source_key||null,
          r.import_hash||null,r.plan_json||null,r.deleted_at||null,JSON.stringify(participants)]]
     case 'goals':
       if(!str(r.title,150)||!Number.isSafeInteger(r.target_amount)||r.target_amount<1||
@@ -494,19 +530,27 @@ export async function portableRoute(request,db,path,session){
       note:'每位登录用户分别备份本人创建的记录。已绑定账号的成员资料和私人照片不包含在此 JSON，需要使用设备上的照片 ZIP 备份。',
       restoration:'non_destructive_insert_only'})
   }
-  if(path==='/api/portable/restore'&&request.method==='POST'){
+  if((path==='/api/portable/restore'||path==='/api/portable/restore-single')&&request.method==='POST'){
+    const single=path==='/api/portable/restore-single'
+    const maxBytes=single?RESTORE_SINGLE_MAX_BYTES:RESTORE_MAX_BYTES
     const bytes=Number(request.headers.get('content-length')||0)
-    if(bytes>100000)return json({error:'restore_chunk_too_large'},413)
+    if(bytes>maxBytes)return json({error:'restore_chunk_too_large'},413)
     if(!request.body)return json({error:'invalid_json'},400)
-    const raw=await readTextBody(request,100000)
+    const raw=await readTextBody(request,maxBytes)
     if(raw===null)return json({error:'restore_chunk_too_large'},413)
     let body
     try{body=JSON.parse(raw)}catch{return json({error:'invalid_json'},400)}
     const kind=body?.dataset,items=body?.items
-    if(!allowed.has(kind)||!Array.isArray(items)||!items.length||items.length>25)
+    if(!allowed.has(kind)||!Array.isArray(items)||!items.length||items.length>25||
+       (single&&(kind!=='trips'||items.length!==1)))
       return json({error:'invalid_restore_batch'},400)
     const instructions=items.map(r=>normalized(kind,r,household,user))
     if(instructions.some(x=>!x))return json({error:'invalid_restore_record'},400)
+    if(kind==='trips'){
+      const oversized=instructions.findIndex(([,args])=>restoredTripBytes(args)>RESTORE_TRIP_MAX_ROW_BYTES)
+      if(oversized!==-1)return json({error:'restore_trip_row_too_large',
+        maxBytes:RESTORE_TRIP_MAX_ROW_BYTES,recordId:items[oversized].id},413)
+    }
     // Before any writes, verify every foreign completion actor against current
     // household membership. A portable ZIP cannot create users or impersonate
     // a partner who belongs to a different household.

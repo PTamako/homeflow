@@ -124,6 +124,9 @@ test('routine plans share compact rows and genuine per-period historical states'
 test('Management does not retain one-time invitation codes after leaving the tab',()=>{
  const management=readFileSync(new URL('../src/components/ManagePage.vue',import.meta.url),'utf8')
  assert.match(management,/watch\(\(\)=>props\.active,active=>\{/)
- assert.match(management,/if\(!active\)\{invitation\.value='';inviteError\.value=''\}/)
+ assert.match(management,/if\(!active\)clearInvitation\(\)/)
+ const clear=management.match(/function clearInvitation\(\)\{([\s\S]*?)\n\}/)?.[1]||''
+ assert.match(clear,/invitationGeneration\+\+/,'leaving invalidates pending invitation responses')
+ assert.match(clear,/invitation\.value='';inviteError\.value=''/,'the cleanup helper clears sensitive state')
  assert.ok(management.includes("v-if=\"isOwner\""),'only the owner may request an invitation')
 })

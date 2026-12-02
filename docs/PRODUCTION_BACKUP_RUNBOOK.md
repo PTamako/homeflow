@@ -1,6 +1,53 @@
-# HomeFlow 正式环境数据库与相册灾难恢复手册（2026-11-13）
+# HomeFlow 正式环境数据库与相册灾难恢复手册（2026-12-02）
 
 > 重要：这是**操作说明与本地核验**，不是自动备份，不能把 ZIP 应用内导出当作完整的生产数据库备份。本仓库不上传真实数据、不创建 Preview/D1/R2、不会在部署时自动对正式数据库执行写入。
+
+## 当前加密留存与实际恢复证据
+
+2026-12-02 14:02:40 JST 已对现有生产 `homeflow` D1 和私有 `homeflow-family-media` 做一次完整只读捕获，并保存加密备份及单独的恢复密钥。捕获不创建 Cloudflare 资源、不修改业务记录，不把真实数据放进 Git 或 Actions artifacts。
+
+实际离线解密、SQLite 恢复和照片校验结果：70 条迁移记录完整，74 张实际数据库表，`integrity_check=ok`，外键异常 0；3 个 R2 对象、772,872 字节全部通过 SHA-256 校验，数据库中的 3 条有效媒体引用均有对应对象。实际数据库表数包含迁移跟踪及内部表，与迁移测试创建的 72 张业务表不是同一计数口径。核验后临时 SQL、SQLite 和照片副本已删除，只保留密文和独立密钥。
+
+- 备份文件：`homeflow-20261202.hfbak`，2,304,880 字节。
+- 备份 SHA-256：`39981a7774ad4021bf4dfdcba29efb8f77a67d6d4bad4d5218db0b7fca739a81`。
+- 恢复公钥指纹：`26eded2cbfde548b49a2ddae7734c474f65059955ee2983207a1d75dbba5e268`。
+- 捕获时生产源码：`006d05bae81df919410383675a99e1c851a0701d`。
+
+这是已留存的一次快照，**不是定期自动备份承诺**。后续快照应使用新文件名；工具不会覆盖或自动删除旧版本。恢复密钥丢失无法解密备份，请将密钥另存到密码管理器或离线介质，与备份文件分开保管。不要把恢复密钥、明文 SQL 或照片提交到仓库。
+
+## 可重复的加密备份与离线验证
+
+仓库自带工具只依赖 Node.js 22+、Python 3 和 curl。所有输出放在仓库之外的受保护目录。下列 `/secure-backups` 是你自己管理的现有加密磁盘/受保护目录，执行前替换成实际路径。
+
+```bash
+# 只在初次设置恢复密钥时执行；目录必须不存在。
+node scripts/homeflow-backup-recovery.mjs keygen /secure-backups/homeflow-keys
+
+# 仅需公钥。Cloudflare 凭据通过已有安全环境配置提供，勿放进命令或聊天。
+# 需要 CLOUDFLARE_ACCOUNT_ID 与 CLOUDFLARE_API_TOKEN 对现有 D1/R2 的读取权限。
+node scripts/create-homeflow-backup.mjs /secure-backups/homeflow-keys/homeflow-recipient.pub /secure-backups/homeflow-NEW-DATE.hfbak
+
+# 每次保存后执行：真实恢复到新建的临时本地目录，检查后自动删除明文。
+node scripts/homeflow-backup-recovery.mjs verify /secure-backups/homeflow-NEW-DATE.hfbak /secure-backups/homeflow-keys/homeflow-recovery.key
+```
+
+本次交付的密钥文件名为 `homeflow-recovery-20261202.key`。验证本次文件时将上例密钥路径替换成这个文件的实际路径。
+
+加密格式使用 RSA-OAEP-SHA256 包装每次新生成的 AES-256 密钥；SQL、每个照片和完整对象清单分别使用 AES-GCM。每帧的 nonce 唯一，AAD 绑定备份 ID、接收公钥与帧序号，清单记录每项大小和 SHA-256。对象键、数据库书签、照片元数据也在加密清单内部。错误密钥、篡改、重复 nonce、缺项和哈希不符均拒绝恢复。
+
+捕获前后核对完整 R2 清单，变化时整次失败；离线核验进一步要求 SQL 内每条有效媒体引用都有对应对象。工具有明确资源上限：SQL 8 MiB、单个媒体 1 MiB、总原始数据 24 MiB、对象 4,096 个、清单 2 MiB；超限会报错，不会产生看似成功的截断备份。现有生产数据已通过这些边界。
+
+Cloudflare 连接器仅允许 Cloudflare API 基础地址；D1 导出文件实际位于 R2 数据域名。这种环境使用加密的中转文件：导出下载票据与 R2 内容先用恢复公钥加密，签名地址不进入日志；本地工具将地址只传入 curl 的 stdin，完成下载后用全新 AES 密钥重新加密并执行离线验证。`awaiting-sql-download` 中转文件不能被当成已完成备份，只有 `complete-transfer` 成功验证后才写最终 `.hfbak`。
+
+```bash
+node scripts/homeflow-backup-recovery.mjs complete-transfer /secure-backups/capture.hftransfer /secure-backups/homeflow-recovery.key /secure-backups/homeflow-NEW-DATE.hfbak
+```
+
+如需检查恢复后的本地文件，可明确选择以下命令。目标必须是不存在的新目录，并且不在 Git 工作树内；此命令仍无任何生产连接或上传能力。
+
+```bash
+node scripts/homeflow-backup-recovery.mjs restore-local /secure-backups/homeflow-NEW-DATE.hfbak /secure-backups/homeflow-recovery.key /secure-backups/new-isolated-restore
+```
 
 ## 需要分开保存的备份
 
@@ -44,4 +91,4 @@ https://developers.cloudflare.com/d1/best-practices/import-export-data/
 
 ### 当前生产版快照核验（补充说明）
 
-四库当前均已迁移，不能把旧 Stage F SQL **再次应用** 到当前正式库的副本来判定数据库是否安全。发布门禁现执行 `node scripts/release-current-production-rehearsal.mjs --verify-current`：受控导出四库，逐一恢复到临时 SQLite，检查 `PRAGMA integrity_check`、`PRAGMA foreign_key_check`、必要的身份表、迁移追踪，且 HomeFlow 要逐项匹配 69 项源码迁移清单；完成后销毁临时文件。历史新增迁移/回滚模拟仅保留给特定迁移发布场景，不应用于已升级完成的生产库。该核验不创建长期备份，R2 对象应由既有加密备份机制独立保护。
+四库当前均已迁移，不能把旧 Stage F SQL **再次应用** 到当前正式库的副本来判定数据库是否安全。`node scripts/release-current-production-rehearsal.mjs --verify-current` 受控导出四库，逐一恢复到临时 SQLite，检查 `PRAGMA integrity_check`、`PRAGMA foreign_key_check`、必要的身份表和迁移追踪；HomeFlow 要逐项匹配当前 70 项源码迁移清单，完成后销毁临时文件。历史新增迁移/回滚模拟仅保留给特定迁移发布场景，不应用于已升级完成的生产库。该旧演练不创建长期备份，不能替代本页上方明确记录的完整加密 D1 + R2 快照。

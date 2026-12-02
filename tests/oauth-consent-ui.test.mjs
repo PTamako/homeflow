@@ -6,7 +6,7 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
 test('external installed PWA can land on /authorize while existing HomeFlow login remains usable',()=>{
  const app=read('src/App.vue')
  assert.match(app,/oauthLanding=window.location.pathname==='\/authorize'/)
- assert.match(app,/<OAuthConsent v-if="oauthLanding&&authReady&&user&&!authFailure"/)
+ assert.match(app,/<main v-else-if="oauthLanding"[^>]*aria-label="授权登录">\s*<OAuthConsent/)
  assert.match(app,/v-else-if="!user" class="auth-content"/)
  assert.match(app,/@submit.prevent="submitAuth"/)
  assert.match(app,/if\(oauthLanding\)return/)

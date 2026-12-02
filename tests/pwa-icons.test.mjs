@@ -43,7 +43,7 @@ test('service worker gets fresh icons and manifest while retaining offline copie
  const headers=read('public/_headers').toString()
  assert.ok(sw.includes('FRESH_ASSETS.has(url.pathname)'))
  assert.ok(sw.includes("fetch(req,{cache:'no-store'})"))
- assert.ok(sw.includes('caches.match(req)'))
+ assert.ok(sw.includes('c.match(url.pathname)'))
  for(const path of ['/manifest.webmanifest','/icon.svg','/icon-192.png',
    '/icon-512.png','/apple-touch-icon.png']){
    assert.ok(sw.includes("'"+path+"'"),path)
