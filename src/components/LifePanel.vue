@@ -1052,7 +1052,26 @@ const tripItineraryCompleted=computed(()=>tripItineraryItems.value
   .filter((it:Row)=>itemDone(String(it.externalId))).length)
 const tripDay=ref('')
 const expandedTripItem=ref('')
-watch(()=>tripDetail.value?.id,()=>{tripDay.value='';expandedTripItem.value=''})
+const tripTab=ref<'overview'|'itinerary'|'prepare'|'finance'>('overview')
+const tripTabs=[{key:'overview',label:'总览'},{key:'itinerary',label:'行程'},{key:'prepare',label:'准备'},{key:'finance',label:'费用'}] as const
+watch(()=>tripDetail.value?.id,()=>{tripDay.value='';expandedTripItem.value='';tripTab.value='overview'})
+watch(tripTab,()=>{expandedTripItem.value='';reminderTarget.value=null;activeSwipeId.value=null})
+const tripBudget=computed(()=>tripDetail.value?.plan?.trip?.budget||{})
+const tripBudgetCategories=computed<Row[]>(()=>Array.isArray(tripBudget.value.categories)?tripBudget.value.categories.filter((x:Row)=>x&&typeof x.label==='string'&&Number.isSafeInteger(x.amount)&&x.amount>=0):[])
+const tripDailyMeals=computed<Row[]>(()=>Array.isArray(tripBudget.value.dailyMeals)?tripBudget.value.dailyMeals.filter((x:Row)=>x&&typeof x.date==='string'&&Number.isSafeInteger(x.amount)&&x.amount>=0):[])
+const tripEstimatedAmount=computed<number|null>(()=>tripBudgetCategories.value.length?tripBudgetCategories.value.reduce((n,x)=>n+Number(x.amount),0):Number.isSafeInteger(tripBudget.value.estimatedAmount)&&tripBudget.value.estimatedAmount>=0?Number(tripBudget.value.estimatedAmount):null)
+const tripPlannedRemaining=computed(()=>tripEstimatedAmount.value===null?null:Number(tripDetail.value?.budgetAmount||0)-tripEstimatedAmount.value)
+const tripTasks=computed<Row[]>(()=>[...(tripDetail.value?.plan?.trip?.tasks||[])].sort((a:Row,b:Row)=>String(a.dueDate||'9999').localeCompare(String(b.dueDate||'9999'))))
+const tripPackingLists=computed<Row[]>(()=>tripDetail.value?.plan?.trip?.packingLists||[])
+const tripPackingItems=computed<Row[]>(()=>tripPackingLists.value.flatMap(l=>l.items||[]))
+const tripBookings=computed<Row[]>(()=>tripDetail.value?.plan?.trip?.bookings||[])
+function tripMoney(amount:number){return (tripDetail.value?.currency==='JPY'?'¥':String(tripDetail.value?.currency||'JPY')+' ')+Number(amount||0).toLocaleString('ja-JP')}
+function tripChecked(rows:Row[]){return rows.filter(row=>itemDone(String(row.externalId))).length}
+function tripPackingTitle(list:Row,index:number){
+ if(list.owner==='shared')return '两人／多人共用'
+ if(tripDetail.value?.participants?.includes(list.owner))return memberName(list.owner)+' · 个人行李'
+ return '行李分组 '+(index+1)
+}
 const tripDaysVisible=computed(()=>(tripDetail.value?.plan?.trip?.days||[]).filter((day:Row)=>!tripDay.value||day.date===tripDay.value))
 function dayActivities(day:Row){return (day.items||[]).filter((item:Row)=>!budgetNote(item))}
 function budgetNote(item:Row){return /^【(?:两人|全程|旅行)?预算】/.test(String(item.title||''))}
@@ -2170,15 +2189,47 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
               <span>参与人：{{ tripParticipantNames(tripDetail) }}</span>
               <span v-if="tripRewardPerPerson(tripDetail)">每人 {{ tripDetail.status==='completed'?'已获得':'结束后可获得' }} {{ tripRewardPerPerson(tripDetail) }} 分</span>
             </div>
-            <div class="trip-summary">
-              <strong>旅行预算 · {{ tripDetail.currency }} {{ Number(tripDetail.budgetAmount||0).toLocaleString() }}</strong>
-              <details v-if="tripBudgetNotes.length"><summary>预算明细</summary><SwipeActions v-for="note in tripBudgetNotes" :key="note.externalId" :id="note.externalId" :scope="'trip-'+tripDetail.id"
-                :allow-edit="tripDetail.createdBy===props.userId" :allow-delete="tripDetail.createdBy===props.userId"
-                @edit="editTripItem(note)" @delete="removeTripItem(note)"><p>{{ note.title }}</p></SwipeActions></details>
-              <details v-if="tripTransport.length"><summary>待核对的交通（{{ tripTransport.length }}）</summary>
+            <nav class="trip-tabs" aria-label="旅行管理">
+              <button v-for="tab in tripTabs" :key="tab.key" type="button" :class="{selected:tripTab===tab.key}" :aria-pressed="tripTab===tab.key" @click="tripTab=tab.key">{{ tab.label }}</button>
+            </nav>
+            <template v-if="tripTab==='overview'">
+              <div class="trip-summary">
+                <span class="life-caption">预算上限</span>
+                <strong class="trip-budget-total">{{ tripMoney(tripDetail.budgetAmount) }}</strong>
+                <template v-if="tripEstimatedAmount!==null">
+                  <div class="trip-budget-row"><span>预计花费</span><b>{{ tripMoney(tripEstimatedAmount) }}</b></div>
+                  <div class="trip-budget-row"><span>预计余量</span><b :class="{'trip-over-budget':(tripPlannedRemaining??0)<0}">{{ tripMoney(tripPlannedRemaining??0) }}</b></div>
+                </template>
+                <small v-else>尚未设置预计费用明细</small>
+              </div>
+              <div class="trip-dashboard">
+                <button type="button" @click="tripTab='itinerary'"><span>每日行程</span><strong>{{ tripItineraryCompleted }} / {{ tripItineraryItems.length }}</strong></button>
+                <button type="button" @click="tripTab='prepare'"><span>行李准备</span><strong>{{ tripChecked(tripPackingItems) }} / {{ tripPackingItems.length }}</strong></button>
+                <button type="button" @click="tripTab='prepare'"><span>旅行待办</span><strong>{{ tripChecked(tripTasks) }} / {{ tripTasks.length }}</strong></button>
+                <button type="button" @click="tripTab='finance'"><span>旅行费用</span><strong>查看明细 ›</strong></button>
+              </div>
+              <div v-if="tripBookings.length" class="trip-day">
+                <b class="life-heading"><AppIcon name="plane" :size="18" /> 交通和预订</b>
+                <SwipeActions v-for="booking in tripBookings" :key="booking.externalId" :id="booking.externalId" :scope="'trip-'+tripDetail.id"
+                    :allow-edit="tripDetail.createdBy===props.userId"
+                    :allow-delete="tripDetail.createdBy===props.userId"
+                    @edit="editTripItem(booking)" @delete="removeTripItem(booking)">
+                  <div class="trip-detail-row">
+                  <span>{{ booking.title }} · <StatusBadge :code="booking.status||'pending'" /></span>
+                </div>
+                </SwipeActions>
+              </div>
+
+              <p v-if="!tripBookings.length" class="life-caption">暂无交通和预订记录</p>
+              <details v-if="tripTransport.length" class="trip-day"><summary>待核对的交通（{{ tripTransport.length }}）</summary>
                 <p v-for="entry in tripTransport" :key="entry.item.externalId"><b>{{ entry.date }} {{ entry.item.startTime }}</b> {{ tripDisplayTitle(entry.item) }}</p>
               </details>
-            </div>
+            <button v-if="!['completed','cancelled'].includes(tripDetail.status)&&tripDetail.createdBy===props.userId"
+              type="button" class="trip-finish-action" :disabled="busy" @click="completeTrip">
+              <AppIcon name="check" :size="17"/> 完成整趟旅行
+            </button>
+            </template>
+            <template v-else-if="tripTab==='itinerary'">
             <div class="trip-progress">
               <span>行程清单 {{ tripItineraryCompleted }} / {{ tripItineraryItems.length }}</span>
               <span>{{ tripItineraryItems.length?Math.round(tripItineraryCompleted/tripItineraryItems.length*100):0 }}%</span>
@@ -2187,7 +2238,7 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
                 <div class="trip-progress-fill" :style="{width:(tripItineraryItems.length?tripItineraryCompleted/tripItineraryItems.length*100:0)+'%'}"></div>
               </div>
             </div>
-            <template v-if="tripDetail.plan">
+              <template v-if="tripDetail.plan">
               <label v-if="tripDetail.plan.trip.days.length>1" class="trip-day-picker">查看日期
                 <select v-model="tripDay"><option value="">全部日期</option><option v-for="day in tripDetail.plan.trip.days" :key="day.date" :value="day.date">{{ day.date }}</option></select>
               </label>
@@ -2205,9 +2256,13 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
                     <button v-if="tripDisplayTitle(it).length>44" class="trip-expand" :aria-expanded="expandedTripItem===it.externalId" @click="expandedTripItem=expandedTripItem===it.externalId?'':it.externalId">{{ expandedTripItem===it.externalId?'收起':'展开全文' }}</button>
                 </div>
                 </SwipeActions></div>
-              <div v-if="tripDetail.plan.trip.tasks?.length" class="trip-day">
-                <b class="life-heading"><AppIcon name="clipboard-check" :size="18" /> 出发前待办</b>
-                <SwipeActions v-for="task in tripDetail.plan.trip.tasks" :key="task.externalId" :id="task.externalId" :scope="'trip-'+tripDetail.id"
+              </template>
+              <p v-if="!tripItineraryItems.length" class="life-caption">暂无行程</p>
+            </template>
+            <template v-else-if="tripTab==='prepare'">
+              <div v-if="tripTasks.length" class="trip-day">
+                <b class="life-heading"><AppIcon name="clipboard-check" :size="18" /> 旅行待办 · {{ tripChecked(tripTasks) }} / {{ tripTasks.length }}</b>
+                <SwipeActions v-for="task in tripTasks" :key="task.externalId" :id="task.externalId" :scope="'trip-'+tripDetail.id"
                     :allow-edit="tripDetail.createdBy===props.userId"
                     :allow-delete="tripDetail.createdBy===props.userId"
                     @edit="editTripItem(task)" @delete="removeTripItem(task)">
@@ -2224,8 +2279,12 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
                   kind="trip" :item-id="tripDetail.id+':'+task.externalId" @close="reminderTarget=null"/>
                 </SwipeActions>
               </div>
-              <div v-for="list in tripDetail.plan.trip.packingLists||[]" :key="list.externalId" class="trip-day">
-                <b class="life-heading"><AppIcon name="shopping" :size="18" /> 行李清单</b>
+
+              <p v-if="!tripTasks.length" class="life-caption">暂无旅行待办，可通过行程 JSON 导入。</p>
+              <b class="life-heading"><AppIcon name="shopping" :size="18" /> 行李清单</b>
+              <p class="life-caption">{{ tripChecked(tripPackingItems) }} / {{ tripPackingItems.length }} 项已准备</p>
+              <div v-for="(list,index) in tripPackingLists" :key="list.externalId" class="trip-day">
+                <b class="life-heading">{{ tripPackingTitle(list,index) }} · {{ tripChecked(list.items) }} / {{ list.items.length }}</b>
                 <SwipeActions v-for="piece in list.items" :key="piece.externalId" :id="piece.externalId" :scope="'trip-'+tripDetail.id"
                     :allow-edit="tripDetail.createdBy===props.userId"
                     :allow-delete="tripDetail.createdBy===props.userId"
@@ -2239,23 +2298,33 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
                 </div>
                 </SwipeActions>
               </div>
-              <div v-if="tripDetail.plan.trip.bookings?.length" class="trip-day">
-                <b class="life-heading"><AppIcon name="plane" :size="18" /> 交通和预订</b>
-                <SwipeActions v-for="booking in tripDetail.plan.trip.bookings" :key="booking.externalId" :id="booking.externalId" :scope="'trip-'+tripDetail.id"
-                    :allow-edit="tripDetail.createdBy===props.userId"
-                    :allow-delete="tripDetail.createdBy===props.userId"
-                    @edit="editTripItem(booking)" @delete="removeTripItem(booking)">
-                  <div class="trip-detail-row">
-                  <span>{{ booking.title }} · <StatusBadge :code="booking.status||'pending'" /></span>
-                </div>
-                </SwipeActions>
-              </div>
+
+              <p v-if="!tripPackingLists.length" class="life-caption">暂无行李清单，可通过行程 JSON 导入。</p>
             </template>
-            <p v-else class="life-caption">暂无行程</p>
-            <button v-if="!['completed','cancelled'].includes(tripDetail.status)&&tripDetail.createdBy===props.userId"
-              type="button" class="trip-finish-action" :disabled="busy" @click="completeTrip">
-              <AppIcon name="check" :size="17"/> 完成整趟旅行
-            </button>
+            <template v-else>
+              <div class="trip-summary">
+                <span class="life-caption">预算上限</span>
+                <strong class="trip-budget-total">{{ tripMoney(tripDetail.budgetAmount) }}</strong>
+                <template v-if="tripEstimatedAmount!==null">
+                  <div class="trip-budget-row"><span>预计花费</span><b>{{ tripMoney(tripEstimatedAmount) }}</b></div>
+                  <div class="trip-budget-row"><span>预计余量</span><b :class="{'trip-over-budget':(tripPlannedRemaining??0)<0}">{{ tripMoney(tripPlannedRemaining??0) }}</b></div>
+                </template>
+                <small v-else>尚未设置预计费用明细</small>
+              </div>
+              <div v-if="tripBudgetCategories.length" class="trip-day">
+                <b class="life-heading">预算分类</b>
+                <div v-for="(line,index) in tripBudgetCategories" :key="index" class="trip-budget-row"><span>{{ line.label }}<small v-if="line.status==='confirmed'"> · 已确认</small><small v-if="line.optional"> · 可选</small></span><b>{{ tripMoney(line.amount) }}</b></div>
+              </div>
+              <details v-if="tripDailyMeals.length" class="trip-day"><summary>每日餐饮预算</summary>
+                <div v-for="(meal,index) in tripDailyMeals" :key="index" class="trip-budget-row"><span>{{ meal.date }}</span><b>{{ tripMoney(meal.amount) }}</b></div>
+              </details>
+              <p v-if="typeof tripBudget.note==='string'" class="life-caption">{{ tripBudget.note }}</p>
+              <details v-if="tripBudgetNotes.length" class="trip-day"><summary>历史预算说明</summary><SwipeActions v-for="note in tripBudgetNotes" :key="note.externalId" :id="note.externalId" :scope="'trip-'+tripDetail.id"
+                :allow-edit="tripDetail.createdBy===props.userId" :allow-delete="tripDetail.createdBy===props.userId"
+                @edit="editTripItem(note)" @delete="removeTripItem(note)"><p>{{ note.title }}</p></SwipeActions></details>
+              <FinancePanel v-if="isOwner||tripDetail.visibility==='household'" :key="'trip-detail-finance-'+tripDetail.id" :trips="[tripDetail]" :goals="goals" :owner="isOwner" embedded-kind="trip" :embedded-id="tripDetail.id"/>
+              <p v-else class="life-caption">家計簿明细仅授权管理员可操作。</p>
+            </template>
           </EditBottomSheet>
            <EditBottomSheet v-if="tripImportOpen" title="导入行程 JSON" :close-disabled="busy" @close="closeTripImport">
            <div class="trip-import">
@@ -2452,9 +2521,20 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
 .trip-card-actions .life-link{min-height:44px;white-space:nowrap}
 .trip-card-actions .routine-more-trigger{width:44px;height:44px}
 .trip-inline-actions{display:flex;gap:6px;padding:5px 0 8px}
-.trip-summary{display:grid;gap:4px;padding:12px;background:#f1f6f1;border-radius:12px}
+.trip-summary{display:grid;gap:6px;padding:12px;background:#f1f6f1;border-radius:12px}
+.trip-tabs{position:sticky;top:0;z-index:4;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:#fff;padding:5px 0 10px}
+.trip-tabs button{min-width:0;min-height:44px;border:1px solid #dce6dc;border-radius:9px;background:#f6f9f6;color:#45634f;font-weight:650}
+.trip-tabs button.selected{background:#43866a;color:white;border-color:#43866a}
+.trip-budget-total{font-size:23px;line-height:1.3;color:#315e45}
+.trip-budget-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0;padding:5px 0;font-size:13px}
+.trip-budget-row span{min-width:0;overflow-wrap:anywhere}.trip-budget-row b{flex:none;font-variant-numeric:tabular-nums}
+.trip-budget-row small{font-size:11px;color:#607469}.trip-over-budget{color:#a23c37}
+.trip-dashboard{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.trip-dashboard button{display:grid;text-align:left;gap:5px;min-width:0;min-height:64px;padding:10px;border:1px solid #dce6dc;border-radius:10px;color:#345f48;background:#fff}
+.trip-dashboard button span{font-size:12px;color:#607469}.trip-dashboard button strong{font-size:15px;overflow-wrap:anywhere}
+.trip-day summary{min-height:44px;align-content:center;cursor:pointer}
 .trip-summary summary,.trip-expand{min-height:44px;align-content:center;cursor:pointer}
-.trip-day-picker{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:12px;background:white;padding:6px 0}
+.trip-day-picker{position:static;display:flex;align-items:center;gap:12px;background:white;padding:6px 0}
 .trip-day-picker select{min-height:44px;max-width:100%;font-size:16px}
 .trip-expand{background:none;border:0;color:#345f48}
 .trip-detail-row:has(.trip-expand){display:block}

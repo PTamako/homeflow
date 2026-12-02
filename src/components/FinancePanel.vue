@@ -51,7 +51,10 @@ function defaultPeriodKey(){
  const startKey=mode==='yearly'?start.slice(0,4):start.slice(0,7)
  return startKey&&startKey>nowKey?startKey:nowKey
 }
-const actualWithAdjustment=computed(()=>total.value+Number(adjustment.value||0))
+const tripLinksReady=ref(false),tripSettingsReady=ref(false),savedTripAdjustment=ref(0)
+const tripActualReady=computed(()=>tripLinksReady.value&&tripSettingsReady.value)
+const actualWithAdjustment=computed(()=>total.value+savedTripAdjustment.value)
+const tripActualRemaining=computed(()=>selected.value?.currency==='JPY'&&tripActualReady.value?Number(selected.value.budgetAmount||0)-actualWithAdjustment.value:null)
 const goalTotal=computed(()=>(recurringGoal.value?0:opening.value)+net.value+Number(adjustment.value||0)+
   (recurringGoal.value?0:rewardCreditYen.value))
 const goalProgress=computed(()=>Math.max(0,Math.min(100,goalTotal.value/Number(selected.value?.target_amount||1)*100)))
@@ -183,6 +186,7 @@ async function loadGoalNet(){
   finally{netBusy.value=false}
 }
 async function refreshSettings(){
+  tripSettingsReady.value=false;savedTripAdjustment.value=0
   adjustment.value=0;opening.value=0;rewardCreditYen.value=0;net.value=0;netLoaded.value=false;periodFuture.value=false
   if(!available.value||!target.value)return
   const requestedId=target.value,requestedKind=kind.value,requestedKey=periodKey.value
@@ -193,6 +197,7 @@ async function refreshSettings(){
     if(requestedId!==target.value||requestedKind!==kind.value||
       (recurringGoal.value&&requestedKey!==periodKey.value))return
     adjustment.value=Number(data.adjustmentAmount||0)
+    if(requestedKind==='trip'){savedTripAdjustment.value=adjustment.value;tripSettingsReady.value=true}
     opening.value=recurringGoal.value?0:Number(data.openingAmount||0)
     rewardCreditYen.value=recurringGoal.value?0:Number(data.rewardCreditYen||0)
     if(requestedKind==='goal'){
@@ -216,6 +221,7 @@ async function saveSettings(){
       payload.periodEnd=kind.value==='goal'?end.value:null
     }
     await api('/finance/settings','PUT',payload)
+    if(kind.value==='trip'){savedTripAdjustment.value=amount;tripSettingsReady.value=true}
     notify(recurringGoal.value?'本期调整额已保存，如已结算请重新核验':'调整额和设置已保存，不会修改家計簿')
     if(kind.value==='goal')await loadGoalNet()
   }catch(e){error.value=(e as Error).message}
@@ -223,12 +229,12 @@ async function saveSettings(){
 }
 async function refreshLinks(){
   const request=++linksRequest,requestedId=target.value,requestedKind=kind.value
-  links.value=[];sanitizedTripTotal.value=0;sanitizedTripCount.value=0
+  links.value=[];sanitizedTripTotal.value=0;sanitizedTripCount.value=0;tripLinksReady.value=false
   if(!available.value||!target.value||kind.value!=='trip')return
   try{
     const data=await api('/finance/links?type='+encodeURIComponent(requestedKind)+'&targetId='+encodeURIComponent(requestedId))
     if(request!==linksRequest||requestedId!==target.value||requestedKind!==kind.value)return
-    links.value=data.items||[]
+    links.value=data.items||[];tripLinksReady.value=true
     if(data.summaryOnly){sanitizedTripTotal.value=Number(data.total||0);sanitizedTripCount.value=Number(data.linkedCount||0)}
   }catch(e){
     if(request===linksRequest&&requestedId===target.value&&requestedKind===kind.value)
@@ -340,9 +346,10 @@ onMounted(()=>{
       </div>
       <template v-if="target">
         <div v-if="kind==='trip'" class="summary trip-finance-summary">
-          <div class="trip-finance-stat"><span>已关联支出 · {{ linkedTripCount }} 笔</span><strong>{{ fmt(total) }}</strong></div>
-          <div class="trip-finance-stat"><span>手动调整</span><b>{{ signed(Number(adjustment)||0) }}</b></div>
-          <div class="trip-finance-stat trip-finance-total"><span>旅行实际开销</span><strong>{{ fmt(actualWithAdjustment) }}</strong></div>
+          <div class="trip-finance-stat"><span>已关联支出 · {{ linkedTripCount }} 笔</span><strong>{{ tripLinksReady?fmt(total):'待核实' }}</strong></div>
+          <div class="trip-finance-stat"><span>已保存调整</span><b>{{ tripSettingsReady?signed(savedTripAdjustment):'待核实' }}</b></div>
+          <div class="trip-finance-stat trip-finance-total"><span>旅行实际开销</span><strong>{{ tripActualReady?fmt(actualWithAdjustment):'待核实' }}</strong></div>
+          <div v-if="tripActualRemaining!==null" class="trip-finance-stat"><span>{{ tripActualRemaining<0?'已超预算':'实际预算剩余' }}</span><strong>{{ fmt(Math.abs(tripActualRemaining)) }}</strong></div>
         </div>
         <div v-else class="summary">
           <span>{{ modeLabel }}目标金额 {{ fmt(Number(selected?.target_amount||0)) }}</span>

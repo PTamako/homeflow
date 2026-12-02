@@ -72,7 +72,89 @@
             "amount",
             "currency",
             "status"
-          ]
+          ],
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000000000
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "status": {
+              "enum": [
+                "estimate",
+                "confirmed"
+              ]
+            },
+            "estimatedAmount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000000000
+            },
+            "categories": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "required": [
+                  "label",
+                  "amount",
+                  "status"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 150
+                  },
+                  "amount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000000000
+                  },
+                  "status": {
+                    "enum": [
+                      "estimate",
+                      "confirmed"
+                    ]
+                  },
+                  "optional": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "dailyMeals": {
+              "type": "array",
+              "maxItems": 366,
+              "items": {
+                "type": "object",
+                "required": [
+                  "date",
+                  "amount"
+                ],
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "amount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000000000
+                  }
+                }
+              }
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          }
         },
         "days": {
           "type": "array",
