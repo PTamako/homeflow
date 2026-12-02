@@ -100,7 +100,7 @@ test('every touch-width device including iPad landscape receives 44px buttons an
  assert.match(modal,/font-size:16px;min-height:44px/)
  const life=source('src/components/LifePanel.vue')
  assert.match(life,/.memory-add-photo\{[^}]*width:44px;height:44px/s)
- assert.match(life,/.trip-detail-close\{[^}]*width:44px;height:44px/s)
+ assert.match(modal,/\.edit-sheet-close\{[^}]*width:44px;height:44px/s)
  assert.match(life,/.shopping-handler-row .shopping-row-actions .life-link\{min-height:44px;/)
  const points=source('src/components/HouseholdPoints.vue')
  assert.match(points,/.annual-pagination button\{min-height:44px;/)
