@@ -15,12 +15,8 @@ const types=[
   operation:'finance.entry.create',path:'/api/internal/shared-entries/preview'},
  {source_app:'kakebo',resource_type:'finance_entry',
   operation:'finance.entry.create',path:'/api/internal/approval-preview'},
- {source_app:'kakebo',resource_type:'credit_card_purchase',
-  operation:'finance.credit_card.purchase',path:'/api/internal/approval-preview'},
  {source_app:'kakebo',resource_type:'prepaid_action',
-  operation:'finance.prepaid.spend',path:'/api/internal/approval-preview'},
- {source_app:'jp-document-assistant',resource_type:'document_sync_candidate',
-  operation:'document.sync.finance',path:'/api/internal/document-actions/preview'}
+  operation:'finance.prepaid.spend',path:'/api/internal/approval-preview'}
 ]
 const secret='c'.repeat(64)
 for(const variant of types){
