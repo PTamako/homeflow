@@ -5,12 +5,22 @@ import {ensureScheduledNotification} from './notifications.js'
 const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
  !Number.isNaN(Date.parse(value+'T00:00:00Z'))&&
  new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value
+const duration=item=>(Date.parse(item.periodEnd)-Date.parse(item.periodStart))/86400000
+const validPeriod=item=>{
+ const days=duration(item)
+ switch(item.periodType??'yearly'){
+  case 'yearly':return days>=364&&days<=365
+  case 'monthly':case 'billing':return days>=27&&days<=30
+  case 'custom':return days>=0&&days<=3659
+  default:return false
+ }
+}
 const validItem=item=>item&&typeof item.alertId==='string'&&/^[0-9a-f]{32}$/.test(item.alertId)&&
  typeof item.name==='string'&&item.name.trim().length>0&&item.name.length<=80&&!/[\x00-\x1f]/.test(item.name)&&
  Number.isSafeInteger(item.version)&&item.version>=1&&Number.isSafeInteger(item.amount)&&item.amount>=0&&
  validDate(item.periodStart)&&validDate(item.periodEnd)&&item.periodStart<=item.periodEnd&&
- (Date.parse(item.periodEnd)-Date.parse(item.periodStart))/86400000>=364&&
- (Date.parse(item.periodEnd)-Date.parse(item.periodStart))/86400000<=365&&
+ validPeriod(item)&&
+ (item.ruleName===undefined||(typeof item.ruleName==='string'&&item.ruleName.length<=60&&!/[\x00-\x1f]/.test(item.ruleName)))&&
  typeof item.lowerEnabled==='boolean'&&typeof item.upperEnabled==='boolean'&&
  (item.lowerEnabled||item.upperEnabled)&&
  (!item.lowerEnabled||(Number.isSafeInteger(item.lowerThresholdJpy)&&item.lowerThresholdJpy>0&&item.lowerThresholdJpy<=100000000))&&
@@ -20,11 +30,16 @@ const money=n=>'¥'+n.toLocaleString('ja-JP')
 const dayLabel=value=>value.replaceAll('-','/')
 const weekBefore=day=>new Date(Date.parse(day+'T00:00:00Z')-7*86400000).toISOString().slice(0,10)
 
+// Legacy bridge responses remain supported until the coordinated release.
+// Explicit period types defer lower alerts until the period has ended.
+const withinWindow=(item,day)=>item.periodStart<=day&&
+ (item.periodEnd>=day||(item.periodType!==undefined&&item.periodEnd>=weekBefore(day)))
 export function creditCardSpendingAlertEvents(item,day){
- if(!validItem(item)||!validDate(day)||day<item.periodStart||day>item.periodEnd)return []
+ if(!validItem(item)||!validDate(day)||!withinWindow(item,day))return []
  const period='统计周期 '+dayLabel(item.periodStart)+'～'+dayLabel(item.periodEnd)
  const result=[]
  for(const side of ['lower','upper']){
+  if(side==='lower'&&item.periodType!==undefined&&day<=item.periodEnd)continue
   const threshold=item[side+'ThresholdJpy']
   const outside=side==='lower'?item.amount<threshold:item.amount>threshold
   if(!item[side+'Enabled']||!outside)continue
@@ -33,13 +48,15 @@ export function creditCardSpendingAlertEvents(item,day){
   const condition=side==='lower'?'低于':'超过'
   // A former reached-lower marker must not consume a below-lower alert.
   // Keep upper identities so previously delivered upper alerts stay deduped.
-  const identity=side==='lower'?'lower-below':side
+  const identity=side==='lower'?(item.periodType===undefined?'lower-below':'lower-period-end'):side
   result.push({kind:'system',
    id:'credit-card-spending-'+identity+'-'+policy.replaceAll(':','-'),
    alertOnceKey:identity+':'+policy,periodEnd:item.periodEnd,
-   dueOn:day,daysBefore:0,title:item.name+' · 消费'+condition+label,
+   deliveryWindowEnd:item.periodType===undefined?item.periodEnd:
+    new Date(Date.parse(item.periodEnd+'T00:00:00Z')+7*86400000).toISOString().slice(0,10),
+   dueOn:day,daysBefore:0,title:item.name+(item.ruleName?' · '+item.ruleName:'')+' · 消费'+condition+label,
    message:period+'，累计消费 '+money(item.amount)+'，'+condition+label+' '+money(threshold)+
-    (side==='upper'?'，请留意后续支出。':'。'),
+    (side==='upper'&&day<=item.periodEnd?'，请留意后续支出。':'。'),
    priority:side==='upper'?'important':'normal'})
  }
  return result
@@ -75,9 +92,9 @@ export async function loadCreditCardSpendingAlertEvents(env,member,day,onInboxCh
  const data=await response.json()
  if(data?.ok!==true||data.householdId!==member.household_id||
   data.ownerUserId!==member.user_id||data.day!==day||
-  !Array.isArray(data.items)||data.items.length>100||
-  !data.items.every(item=>validItem(item)&&item.periodStart<=day&&item.periodEnd>=day)||
-  new Set(data.items.map(item=>item.alertId)).size!==data.items.length)
+  !Array.isArray(data.items)||data.items.length>200||
+  !data.items.every(item=>validItem(item)&&withinWindow(item,day))||
+  new Set(data.items.map(item=>[item.alertId,item.periodStart,item.periodEnd].join(':'))).size!==data.items.length)
   throw Error('credit_card_alert_owner_scope_mismatch')
  const events=data.items.flatMap(item=>creditCardSpendingAlertEvents(item,day))
  const activeIds=new Set(events.map(event=>event.id))
@@ -110,7 +127,7 @@ export async function loadCreditCardSpendingAlertEvents(env,member,day,onInboxCh
    inserts.push(env.DB.prepare(`INSERT OR IGNORE INTO credit_card_spending_alert_deliveries
     (household_id,recipient_user_id,alert_key,triggered_on,period_end) VALUES
     ${group.map((_,row)=>'('+Array.from({length:5},(_,col)=>'?'+(row*5+col+1)).join(',')+')').join(',')}`)
-    .bind(...group.flatMap(event=>[member.household_id,member.user_id,event.alertOnceKey,day,event.periodEnd])))
+    .bind(...group.flatMap(event=>[member.household_id,member.user_id,event.alertOnceKey,day,event.deliveryWindowEnd||event.periodEnd])))
   }
   await env.DB.batch(inserts)
   // A concurrent Cron can reserve the same event around JST midnight. Its
