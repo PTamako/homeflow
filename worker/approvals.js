@@ -216,9 +216,12 @@ async function dismissAppliedHistory(db,id,session,role){
  if(!uuid.test(id))return reject('not_found',404)
  const row=await readOne(db,id,session,role)
  if(!row)return reject('not_found',404)
+ // Historical approvals created under the former wider policy remain dismissible.
+ // Dismissal only hides an immutable applied record; it never reopens or executes it.
  if(row.status!=='applied'||row.approver_user_id!==session.user_id||
-  !ownerReviewAllowed(row))
-  return reject('only_applied_shared_ledger_history_can_be_dismissed',409)
+  !APPS.has(row.source_app)||ALLOWED_OPS[row.operation]!==row.target_app||
+  typeof row.resource_type!=='string')
+  return reject('only_applied_approval_history_can_be_dismissed',409)
  try{
   await db.prepare(`INSERT OR IGNORE INTO household_approval_dismissed_history
    (request_id,household_id,dismissed_by_user_id,dismissed_at) VALUES (?1,?2,?3,?4)`)
