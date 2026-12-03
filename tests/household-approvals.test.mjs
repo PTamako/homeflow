@@ -805,10 +805,7 @@ test('production scoped owner approval rejects non-ledger operations at backend,
    entry('scoped-ledger-create-001'),
    entry('scoped-ledger-delete-001',{operation:'finance.entry.delete',
     resource_type:'shared_entry_mutation',resource_id:'1'.repeat(32),expected_version:1}),
-   entry('scoped-document-ledger-001',{source_app:'jp-document-assistant',
-    operation:'document.sync.finance',resource_type:'document_sync_candidate',
-    resource_id:'2'.repeat(32)}),
-   entry('scoped-card-001',{operation:'finance.credit_card.purchase',resource_type:'credit_card_purchase'}),
+
    entry('scoped-prepaid-spend-001',{operation:'finance.prepaid.spend',resource_type:'prepaid_action'}),
   ];
   for(const body of allowed){
@@ -816,6 +813,9 @@ test('production scoped owner approval rejects non-ledger operations at backend,
    assert.equal(r.status,201,JSON.stringify(r.body));
   }
   const blocked=[
+   entry('scoped-card-purchase-001',{operation:'finance.credit_card.purchase',resource_type:'credit_card_purchase'}),
+   entry('scoped-document-finance-001',{source_app:'jp-document-assistant',
+    operation:'document.sync.finance',resource_type:'document_sync_candidate'}),
    entry('scoped-card-settle-001',{operation:'finance.credit_card.settlement',resource_type:'credit_card_settlement'}),
    entry('scoped-prepaid-topup-001',{operation:'finance.prepaid.topup',resource_type:'prepaid_action'}),
    entry('scoped-bank-001',{operation:'finance.asset_transfer.bank_to_bank',resource_type:'bank_transfer_posted'}),
@@ -846,7 +846,7 @@ test('backend ledger-only predicate exactly matches SQL filter for posted entrie
  try{
   db.exec('CREATE TABLE review(source_app TEXT,target_app TEXT,resource_type TEXT,operation TEXT)')
   const cases=[
-   ['kakebo','kakebo','credit_card_purchase','finance.credit_card.purchase',true],
+   ['kakebo','kakebo','credit_card_purchase','finance.credit_card.purchase',false],
    ['kakebo','kakebo','credit_card_settlement','finance.credit_card.settlement',false],
    ['kakebo','kakebo','prepaid_action','finance.prepaid.spend',true],
    ['kakebo','kakebo','prepaid_action','finance.prepaid.topup',false],
@@ -858,7 +858,7 @@ test('backend ledger-only predicate exactly matches SQL filter for posted entrie
    ['kakebo','kakebo','sbi_cash_action','finance.sbi_cash.unknown',false],
    ['jp-document-assistant','homeflow','document_sync_candidate','document.sync.homeflow',false],
    ['jp-document-assistant','it-study-platform','document_sync_candidate','document.sync.study',false],
-   ['jp-document-assistant','kakebo','document_sync_candidate','document.sync.finance',true],
+   ['jp-document-assistant','kakebo','document_sync_candidate','document.sync.finance',false],
    ['kakebo','kakebo','shared_entry_mutation','finance.entry.delete',true],
    ['kakebo','kakebo','credit_card_purchase','finance.points.transfer_out',false]
   ]
