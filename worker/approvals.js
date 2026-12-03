@@ -216,9 +216,15 @@ async function dismissAppliedHistory(db,id,session,role){
  if(!uuid.test(id))return reject('not_found',404)
  const row=await readOne(db,id,session,role)
  if(!row)return reject('not_found',404)
+ // Keep only previously supported approval categories dismissible.
+ // Legacy card/document rows may be hidden, but no non-ledger action can execute again.
+ const legacyCard=row.source_app==='kakebo'&&row.target_app==='kakebo'&&
+  row.resource_type==='credit_card_purchase'&&row.operation==='finance.credit_card.purchase'
+ const legacyDocument=row.source_app==='jp-document-assistant'&&row.target_app==='kakebo'&&
+  row.resource_type==='document_sync_candidate'&&row.operation==='document.sync.finance'
  if(row.status!=='applied'||row.approver_user_id!==session.user_id||
-  !ownerReviewAllowed(row))
-  return reject('only_applied_shared_ledger_history_can_be_dismissed',409)
+  !(ownerReviewAllowed(row)||legacyCard||legacyDocument))
+  return reject('only_applied_approval_history_can_be_dismissed',409)
  try{
   await db.prepare(`INSERT OR IGNORE INTO household_approval_dismissed_history
    (request_id,household_id,dismissed_by_user_id,dismissed_at) VALUES (?1,?2,?3,?4)`)

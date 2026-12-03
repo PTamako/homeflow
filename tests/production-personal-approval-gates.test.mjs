@@ -19,5 +19,5 @@ test('production never reopens retired personal approval executors',()=>{
     'CARD_APPROVAL_EXECUTION_ENABLED','PREPAID_APPROVAL_EXECUTION_ENABLED']) assert.ok(flag(key),key)
   for(const [target,operation] of [['homeflow','document.sync.homeflow'],['it-study-platform','document.sync.study']])
     assert.equal(ownerReviewAllowed({source_app:'jp-document-assistant',target_app:target,operation,resource_type:'document_sync_candidate'}),false)
-  assert.equal(ownerReviewAllowed({source_app:'jp-document-assistant',target_app:'kakebo',operation:'document.sync.finance',resource_type:'document_sync_candidate'}),true)
+  assert.equal(ownerReviewAllowed({source_app:'jp-document-assistant',target_app:'kakebo',operation:'document.sync.finance',resource_type:'document_sync_candidate'}),false)
 })
