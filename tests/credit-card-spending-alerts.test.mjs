@@ -380,3 +380,33 @@ test('Today notifications labels and opens credit card spending alerts in Kakeib
  assert.match(source,/if\(isCreditCardSpendingAlert\(item\)\)\{\s*window\.open\('https:\/\/kakeibo-f17\.pages\.dev\//)
  assert.match(source,/return '信用卡消费预警'/)
 })
+
+test('explicit periods: upper alerts immediately, lower only after last day, and retries are bounded',()=>{
+ const custom={...item,periodType:'custom',ruleName:'Apple Pay',periodStart:'2026-11-16',periodEnd:'2026-12-15'}
+ assert.deepEqual(creditCardSpendingAlertEvents(custom,'2026-11-15'),[])
+ assert.deepEqual(creditCardSpendingAlertEvents(custom,'2026-12-15'),[])
+ const low=creditCardSpendingAlertEvents(custom,'2026-12-16')[0]
+ assert.match(low.title,/Apple Pay/)
+ assert.match(low.alertOnceKey,/lower-period-end:/)
+ assert.equal(low.periodEnd,'2026-12-15')
+ assert.equal(low.deliveryWindowEnd,'2026-12-22')
+ assert.equal(creditCardSpendingAlertEvents(custom,'2026-12-22')[0].id,low.id)
+ assert.deepEqual(creditCardSpendingAlertEvents(custom,'2026-12-23'),[])
+ assert.deepEqual(creditCardSpendingAlertEvents({...custom,amount:100000},'2026-12-16'),[])
+ assert.equal(creditCardSpendingAlertEvents({...custom,amount:300001},'2026-12-02').length,1)
+ assert.deepEqual(creditCardSpendingAlertEvents({...custom,periodType:'monthly',periodEnd:'2027-12-15'},day),[])
+})
+test('one rule can project current and just-completed billing periods without duplicate delivery',async t=>{
+ const f=fixture(t),today='2026-12-16'
+ const closed={...item,periodType:'billing',periodStart:'2026-11-16',periodEnd:'2026-12-15'}
+ const current={...closed,periodStart:'2026-12-16',periodEnd:'2027-01-15',amount:0}
+ f.config.items=[closed,current]
+ const [event]=await loadCreditCardSpendingAlertEvents(f.env,owner,today)
+ assert.ok(event);assert.match(event.id,/2026-11-16/)
+ const saved=await register(f,event,today)
+ assert.equal(saved.eligible,true)
+ assert.equal(f.read().length,1)
+ const again=await loadCreditCardSpendingAlertEvents(f.env,owner,today)
+ assert.equal(again.length,1);assert.equal(again[0].id,event.id)
+ assert.equal((await register(f,again[0],today)).changed,false)
+})
