@@ -65,6 +65,17 @@ test('all personal non-ledger asset operations are denied before a Service Bindi
  }
  assert.equal(seen.length,0)
 })
+test('private card and cross-app document operations are excluded from owner-review preview',async()=>{
+  const seen=[]
+  const env={KAKEIBO_SHARED_ENTRY_EXECUTION_SERVICE:{fetch:async req=>{seen.push(req)}}}
+  for(const variant of [
+   {source_app:'kakebo',resource_type:'credit_card_purchase',operation:'finance.credit_card.purchase'},
+   {source_app:'jp-document-assistant',resource_type:'document_sync_candidate',operation:'document.sync.finance'}
+  ]){
+   assert.equal(await previewVerifiedLedgerIntent(env,{...base,...variant},'owner'),null)
+  }
+  assert.equal(seen.length,0)
+})
 test('a direct owner POST cannot bypass source preview, and rejection can still proceed',async()=>{
  const row={...base,...types[1],status:'pending',expires_at:Date.now()+60000}
  let wrote=false
