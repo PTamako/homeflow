@@ -46,7 +46,7 @@ npm run dev
 - 脆弱性を発見した場合は公開 Issue に秘密情報や個人データを投稿しないでください。
 
 ### ライセンス
-現時点で再利用条件は確定していません。明示的な LICENSE ファイルが追加されるまでは、MIT などのオープンソースライセンスが付与されたものと解釈しないでください。
+本ソフトウェアは MIT License の下で公開されています。詳細はリポジトリの LICENSE を参照してください。第三者の素材・データには別途ライセンスが適用される場合があります。
 
 ---
 
@@ -85,7 +85,7 @@ The repository configuration may contain resource identifiers and service bindin
 - Do not post credentials or personal data in public issues.
 
 ### License
-Reuse terms have not yet been selected. Unless and until a LICENSE file is added, do not assume that an open-source license such as MIT applies.
+本ソフトウェアは MIT License の下で公開されています。詳細はリポジトリの LICENSE を参照してください。第三者の素材・データには別途ライセンスが適用される場合があります。
 
 ---
 
@@ -124,8 +124,4 @@ npm run dev
 - 不要在公开 Issue 中发布凭证或个人数据。
 
 ### 许可证
-本ソフトウェアは MIT License の下で公開されています。詳細はリポジトリの LICENSE を参照してください。第三者の素材・データには別途ライセンスが適用される場合があります。
-
-This software is released under the MIT License. See LICENSE for details. Third-party assets and datasets may be subject to separate terms.
-
 本项目采用 MIT License，详情请查看仓库中的 LICENSE 文件。第三方素材和数据可能适用独立的授权条件。
