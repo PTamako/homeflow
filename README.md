@@ -24,8 +24,12 @@ HomeFlow は、個人と家族の日常をまとめて管理するモバイル�
 - アカウント単位のプライバシー、共有範囲の制御、確認フロー
 
 ### 技術スタック
-Vue 3 / TypeScript / Vite PWA / Cloudflare Workers / D1 / R2（任意・プライベートバケット）
-
+- **フロントエンド：** Vue 3、TypeScript、Vite。Vite が生成した `dist/` を配信します。
+- **静的ファイル配信：Cloudflare Workers Static Assets。** HTML / CSS / JavaScript / 画像などのフロントエンド成果物を配信します。Static Assets 自体はバックエンド API を実行しません。
+- **バックエンド：Cloudflare Workers。** `worker/index.js` が API とサーバー側の業務ロジックを実行し、必要な API リクエストを処理します。同じ Worker に Static Assets binding（`ASSETS`）を接続しています。
+- **データ：** Cloudflare D1（アプリケーションデータ）とプライベート R2（家族メディア）。
+- **アプリ間通信：** Cloudflare Service Bindings による既存 Worker へのサーバー間接続。定期処理には Workers Cron Triggers を使用します。
+- **ビルド・運用：** Node.js、Vite、Wrangler。
 
 ### AI モデル・外部サービス
 - 現在の HomeFlow 本体では、外部 LLM / 画像 AI モデルを直接呼び出していません。
@@ -75,8 +79,12 @@ HomeFlow is a mobile-first PWA for organizing personal and family life. It bring
 - Account-level privacy, sharing controls, and confirmation workflows
 
 ### Tech stack
-Vue 3, TypeScript, Vite PWA, Cloudflare Workers, D1, and optional private R2 storage.
-
+- **Frontend:** Vue 3, TypeScript, and Vite. Vite builds the frontend into `dist/`.
+- **Static file delivery — Cloudflare Workers Static Assets:** serves frontend output such as HTML, CSS, JavaScript, and images. Static Assets does **not** execute backend API logic.
+- **Backend — Cloudflare Workers:** `worker/index.js` runs the API routes and server-side business logic. The same Worker is configured with the Static Assets binding (`ASSETS`).
+- **Data:** Cloudflare D1 for application data and a private R2 bucket for family media.
+- **App-to-app communication:** server-side connections to existing Workers through Cloudflare Service Bindings. Scheduled jobs use Workers Cron Triggers.
+- **Build and operations:** Node.js, Vite, and Wrangler.
 
 ### AI models and external services
 - The HomeFlow application does not currently call an external LLM or image-AI model directly.
@@ -126,8 +134,12 @@ HomeFlow 是一个面向个人和家庭的移动优先 PWA，把日常任务、�
 - 账号级隐私、共享范围控制和确认流程
 
 ### 技术栈
-Vue 3、TypeScript、Vite PWA、Cloudflare Workers、D1，以及可选的私有 R2 存储。
-
+- **前端：** Vue 3、TypeScript、Vite，构建产物输出到 `dist/`。
+- **静态文件托管：Cloudflare Workers Static Assets。** 负责提供 HTML、CSS、JavaScript、图片等前端文件；Static Assets 本身不执行后端 API 逻辑。
+- **后端：Cloudflare Workers。** `worker/index.js` 运行 API 和服务端业务逻辑；同一个 Worker 通过 `ASSETS` binding 连接静态资源。
+- **数据存储：** Cloudflare D1（应用数据）和私有 R2（家庭媒体文件）。
+- **平台间通信：** 通过 Cloudflare Service Bindings 调用现有 Worker；定时任务使用 Workers Cron Triggers。
+- **构建与部署工具：** Node.js、Vite、Wrangler。
 
 ### AI 模型与外部服务
 - HomeFlow 本体目前不直接调用外部大语言模型或图像 AI 模型。
