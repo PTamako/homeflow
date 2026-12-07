@@ -1,36 +1,7 @@
-# Weekly D1 remediation — 2026-12-02
+# 内部运维资料说明
 
-## Why
+本文件原用于维护者内部的生产环境运维、验收、备份或安全整改记录。为避免公开内部部署状态、资源标识、数据规模、备份校验信息及未公开的安全边界，详细内容不再放在公开仓库。
 
-The complete seven-day D1 Insights window (2026-11-25T00:00:00Z to 2026-12-02T00:00:00Z) attributed 949,992 estimated rows read to the full database identity/schema check across 92 executions. The points overview also computed a second spending wallet and several counters that were not returned in its response.
+公开仓库保留产品功能说明、公开接口契约、示例配置和可复现的自动化测试。生产环境配置、备份位置与校验值、真实数据统计、发布审批和内部审计证据应保存在受限访问的私人系统中。
 
-## Changes
-
-- Evaluate all 29 sqlite_master structural predicates in one aggregate scan. Keep every migration, column, exact object count and SQL-definition guard, the binding identity check, the existing 15-second cache and fail-closed behavior.
-- Reuse the member wallet computed within the same points request. No financial value is cached between requests.
-- Remove unused household/routine totals, lifetime pet-care and streak reads. Keep monthly badges, current challenge, privacy filters, annual JST reset, contribution formulas and spending-wallet calculations unchanged.
-- Cron, bindings, R2, observability opt-out and notification rules are unchanged.
-
-## Read-only production comparison
-
-Both variants were run against the same production database on 2026-12-02. No writes were performed. Account/household/user identifiers and business values are not recorded here.
-
-| Query | Before rows read | After rows read |
-| --- | ---: | ---: |
-| Full health/schema check | 10783 | 564 |
-| Points totals statement | 2030 | 501 |
-| Complete points overview | 8618 across 6 statements | 6982 across 5 statements |
-
-All health-result fields matched. All retained points fields and the separately checked spending wallet matched. The health scan reduction was 94.77%; the points overview reduction was 18.98% for this sample. These are query-shape measurements, not a forecast of cash savings or a guarantee about future Worker CPU percentiles. SQL latency is intentionally not used as a stable benchmark because cache and execution conditions differed.
-
-## Regression coverage
-
-- Real SQLite execution over the complete migration manifest.
-- Query planner regression: exactly one sqlite_master scan for a full health check.
-- Reject missing indexes, triggers, views, tables and stale view definitions.
-- Full financial contribution, wallet, privacy, dual-assignee and cross-application tests.
-- Verify a subsequent points request recomputes the updated live balance with five reads.
-- Preserve existing CI, migration manifest checks, production binding checks and Wrangler dry-run before release.
-
-Official SQL references: https://developers.cloudflare.com/d1/best-practices/query-d1/ and https://www.sqlite.org/lang_aggfunc.html .
-
+此文件的替代内容不构成生产部署、备份完成或安全验收声明。历史 Git 提交仍可能包含旧版本；如需彻底清除历史内容，必须另行评估并执行会影响克隆副本和协作者的历史重写。
