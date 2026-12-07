@@ -1,7 +1,28 @@
-# 内部运维资料说明
+# D1 migration tracking notes
 
-本文件原用于维护者内部的生产环境运维、验收、备份或安全整改记录。为避免公开内部部署状态、资源标识、数据规模、备份校验信息及未公开的安全边界，详细内容不再放在公开仓库。
+This document describes the repository's migration-tracking convention. It intentionally omits production database identifiers, environment-specific migration counts, and operational inspection results.
 
-公开仓库保留产品功能说明、公开接口契约、示例配置和可复现的自动化测试。生产环境配置、备份位置与校验值、真实数据统计、发布审批和内部审计证据应保存在受限访问的私人系统中。
+## Canonical migration list
 
-此文件的替代内容不构成生产部署、备份完成或安全验收声明。历史 Git 提交仍可能包含旧版本；如需彻底清除历史内容，必须另行评估并执行会影响克隆副本和协作者的历史重写。
+The migration names defined in `scripts/check_migrations.py` are the canonical repository-level manifest. CI verifies that each tracked SQL filename appears exactly once and matches the checked-in migration files.
+
+## Historical tracking semantics
+
+Some legacy databases may have been reconciled by recording an administrative baseline after read-only schema checks. Such tracking reconciliation does not mean the historical SQL files were executed by Wrangler. Historical SQL statements were **not replayed** as part of that reconciliation.
+
+## Safe migration workflow
+
+1. Add a new immutable, numbered, additive SQL migration.
+2. Update the canonical manifest and disposable SQLite integration fixtures.
+3. Validate the clean migration chain in CI.
+4. Apply only a new, reviewed migration to the explicitly intended environment after verifying the target database identity and a recoverable backup.
+5. Treat Worker deployment and D1 schema migration as separate operations. Rolling back Worker code does not roll back a database schema.
+6. Never replay all historical SQL files against an existing database, and never blindly retry a non-idempotent migration.
+
+## Read-only verification query
+
+```sql
+SELECT name, applied_at FROM d1_migrations ORDER BY id;
+```
+
+The query is for an authorized operator to run against the intended environment. CI migration replay must use only an empty, disposable SQLite database.
