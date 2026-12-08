@@ -47,6 +47,13 @@ FROM routines;
 
 -- Recreate the two dependent views around the table swap. SQLite invalidates
 -- monthly_achievement_progress when its routines dependency is dropped.
+-- Suppress mark-delete triggers during the parent-table rebuild. Completion
+-- points are retained as-is and the original marks are restored below.
+DROP TRIGGER points_routine_completed_insert;
+DROP TRIGGER points_routine_completed_update;
+DROP TRIGGER points_routine_reopened;
+DROP TRIGGER points_routine_mark_deleted;
+
 DROP VIEW monthly_achievement_eligible;
 DROP VIEW monthly_achievement_progress;
 
@@ -149,6 +156,45 @@ WHERE id IN (SELECT id FROM pet_health_routine_yearly_backup);
 DROP TABLE routine_marks_yearly_backup;
 DROP TABLE routine_occurrence_assignments_yearly_backup;
 DROP TABLE pet_health_routine_yearly_backup;
+
+-- Restore normal routine-mark behavior only after all historical marks return.
+CREATE TRIGGER points_routine_completed_insert
+AFTER INSERT ON routine_marks
+WHEN NEW.completed_at IS NOT NULL AND NEW.completed_by IS NOT NULL
+BEGIN
+ INSERT OR IGNORE INTO completion_points
+ (household_id,kind,source_id,occurrence_on,earner_user_id,visibility,points,earned_at)
+ SELECT r.household_id,'routine',NEW.routine_id,NEW.occurrence_on,
+ NEW.completed_by,r.visibility,10,strftime('%Y-%m-%dT%H:%M:%fZ','now')
+ FROM routines r WHERE r.id=NEW.routine_id AND r.deleted_at IS NULL AND r.reminder_only=0;
+END;
+
+CREATE TRIGGER points_routine_completed_update
+AFTER UPDATE OF completed_at,completed_by ON routine_marks
+WHEN OLD.completed_at IS NULL AND NEW.completed_at IS NOT NULL
+ AND NEW.completed_by IS NOT NULL
+BEGIN
+ INSERT OR IGNORE INTO completion_points
+ (household_id,kind,source_id,occurrence_on,earner_user_id,visibility,points,earned_at)
+ SELECT r.household_id,'routine',NEW.routine_id,NEW.occurrence_on,
+ NEW.completed_by,r.visibility,10,strftime('%Y-%m-%dT%H:%M:%fZ','now')
+ FROM routines r WHERE r.id=NEW.routine_id AND r.deleted_at IS NULL AND r.reminder_only=0;
+END;
+
+CREATE TRIGGER points_routine_mark_deleted
+AFTER DELETE ON routine_marks
+BEGIN
+ DELETE FROM completion_points WHERE kind='routine'
+   AND source_id=OLD.routine_id AND occurrence_on=OLD.occurrence_on;
+END;
+
+CREATE TRIGGER points_routine_reopened
+AFTER UPDATE OF completed_at ON routine_marks
+WHEN OLD.completed_at IS NOT NULL AND NEW.completed_at IS NULL
+BEGIN
+ DELETE FROM completion_points WHERE kind='routine'
+   AND source_id=NEW.routine_id AND occurrence_on=NEW.occurrence_on;
+END;
 
 CREATE TRIGGER points_routine_permanent_delete
 AFTER DELETE ON routines
