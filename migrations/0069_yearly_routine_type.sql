@@ -53,6 +53,11 @@ DROP TRIGGER points_routine_completed_insert;
 DROP TRIGGER points_routine_completed_update;
 DROP TRIGGER points_routine_reopened;
 DROP TRIGGER points_routine_mark_deleted;
+DROP TRIGGER monthly_achievement_task_added;
+DROP TRIGGER monthly_achievement_task_removed;
+DROP TRIGGER monthly_achievement_task_visibility;
+DROP TRIGGER monthly_achievement_week_revoked;
+DROP TRIGGER monthly_achievement_week_won;
 
 DROP VIEW monthly_achievement_eligible;
 DROP VIEW monthly_achievement_progress;
@@ -156,6 +161,81 @@ WHERE id IN (SELECT id FROM pet_health_routine_yearly_backup);
 DROP TABLE routine_marks_yearly_backup;
 DROP TABLE routine_occurrence_assignments_yearly_backup;
 DROP TABLE pet_health_routine_yearly_backup;
+
+-- Restore achievement triggers after both dependent views are available.
+CREATE TRIGGER monthly_achievement_task_added AFTER INSERT ON completion_points
+WHEN NEW.visibility='household'
+BEGIN
+ INSERT OR IGNORE INTO monthly_achievement_awards
+ (household_id,user_id,month_on,badge_id,points,awarded_at)
+ SELECT e.household_id,e.user_id,e.month_on,e.badge_id,e.points,
+        strftime('%Y-%m-%dT%H:%M:%fZ','now')
+ FROM monthly_achievement_eligible e
+ WHERE e.household_id=NEW.household_id AND e.user_id=NEW.earner_user_id
+   AND e.month_on=strftime('%Y-%m',NEW.earned_at,'+9 hours');
+END;
+
+CREATE TRIGGER monthly_achievement_task_removed AFTER DELETE ON completion_points
+WHEN OLD.visibility='household'
+BEGIN
+ DELETE FROM monthly_achievement_awards
+ WHERE household_id=OLD.household_id AND user_id=OLD.earner_user_id
+   AND month_on=strftime('%Y-%m',OLD.earned_at,'+9 hours')
+   AND NOT EXISTS (
+     SELECT 1 FROM monthly_achievement_eligible e
+     WHERE e.household_id=monthly_achievement_awards.household_id
+       AND e.user_id=monthly_achievement_awards.user_id
+       AND e.month_on=monthly_achievement_awards.month_on
+       AND e.badge_id=monthly_achievement_awards.badge_id
+   );
+END;
+
+CREATE TRIGGER monthly_achievement_task_visibility AFTER UPDATE OF visibility ON completion_points
+WHEN OLD.visibility<>NEW.visibility
+BEGIN
+ DELETE FROM monthly_achievement_awards
+ WHERE household_id=OLD.household_id AND user_id=OLD.earner_user_id
+   AND month_on=strftime('%Y-%m',OLD.earned_at,'+9 hours')
+   AND NOT EXISTS (
+     SELECT 1 FROM monthly_achievement_eligible e
+     WHERE e.household_id=monthly_achievement_awards.household_id
+       AND e.user_id=monthly_achievement_awards.user_id
+       AND e.month_on=monthly_achievement_awards.month_on
+       AND e.badge_id=monthly_achievement_awards.badge_id
+   );
+ INSERT OR IGNORE INTO monthly_achievement_awards
+ (household_id,user_id,month_on,badge_id,points,awarded_at)
+ SELECT e.household_id,e.user_id,e.month_on,e.badge_id,e.points,
+        strftime('%Y-%m-%dT%H:%M:%fZ','now')
+ FROM monthly_achievement_eligible e
+ WHERE e.household_id=NEW.household_id AND e.user_id=NEW.earner_user_id
+   AND e.month_on=strftime('%Y-%m',NEW.earned_at,'+9 hours');
+END;
+
+CREATE TRIGGER monthly_achievement_week_revoked AFTER DELETE ON weekly_challenge_awards
+BEGIN
+ DELETE FROM monthly_achievement_awards
+ WHERE household_id=OLD.household_id AND user_id=OLD.user_id
+   AND month_on=strftime('%Y-%m',OLD.awarded_at,'+9 hours')
+   AND NOT EXISTS (
+     SELECT 1 FROM monthly_achievement_eligible e
+     WHERE e.household_id=monthly_achievement_awards.household_id
+       AND e.user_id=monthly_achievement_awards.user_id
+       AND e.month_on=monthly_achievement_awards.month_on
+       AND e.badge_id=monthly_achievement_awards.badge_id
+   );
+END;
+
+CREATE TRIGGER monthly_achievement_week_won AFTER INSERT ON weekly_challenge_awards
+BEGIN
+ INSERT OR IGNORE INTO monthly_achievement_awards
+ (household_id,user_id,month_on,badge_id,points,awarded_at)
+ SELECT e.household_id,e.user_id,e.month_on,e.badge_id,e.points,
+        strftime('%Y-%m-%dT%H:%M:%fZ','now')
+ FROM monthly_achievement_eligible e
+ WHERE e.household_id=NEW.household_id AND e.user_id=NEW.user_id
+   AND e.month_on=strftime('%Y-%m',NEW.awarded_at,'+9 hours');
+END;
 
 -- Restore normal routine-mark behavior only after all historical marks return.
 CREATE TRIGGER points_routine_completed_insert
