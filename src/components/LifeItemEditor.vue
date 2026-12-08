@@ -172,7 +172,7 @@ async function save(){
    <label>备注<textarea v-model="form.note" maxlength="1000" rows="2"/></label>
   </template>
   <template v-else-if="kind==='routines'">
-   <label>重复频率<select v-model="form.repeatType"><option value="daily">每天</option><option value="workday">工作日（日本祝日除外）</option><option value="weekly">每周（保留原设定星期）</option><option value="monthly">每月</option><option value="interval">间隔</option></select></label>
+   <label>重复频率<select v-model="form.repeatType"><option value="daily">每天</option><option value="workday">工作日（日本祝日除外）</option><option value="weekly">每周（保留原设定星期）</option><option value="monthly">每月</option><option value="yearly">每年</option><option value="interval">间隔</option></select></label>
    <fieldset v-if="form.repeatType==='weekly'" class="day-select-group">
     <legend>每周执行日（可多选）</legend>
     <div class="day-select">

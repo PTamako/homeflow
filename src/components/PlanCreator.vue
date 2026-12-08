@@ -171,7 +171,7 @@ async function submit(){
     <template v-if="kind==='routine'">
      <label>执行频率<select v-model="form.repeatType">
        <option value="once">一次性</option><option value="daily">每天</option>
-       <option value="weekly">每周</option><option value="monthly">每月</option>
+       <option value="weekly">每周</option><option value="monthly">每月</option><option value="yearly">每年</option>
        <option value="workday">工作日（日本祝日除外）</option>
        <option value="interval">自定义间隔</option>
      </select></label>
