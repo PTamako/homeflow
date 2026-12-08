@@ -187,7 +187,7 @@ test('household master requires 30 shared task completions; undo immediately rev
 })
 
 test('migration rechecks only this month and preserves old monthly awards history',async()=>{
- const legacyNames=names.filter(n=>n!=='0052_achievement_thresholds.sql')
+ const legacyNames=names.filter(n=>!['0052_achievement_thresholds.sql','0069_yearly_routine_type.sql'].includes(n))
  const db=new DatabaseSync(':memory:')
  try{
   db.exec('PRAGMA foreign_keys=ON')
@@ -205,6 +205,7 @@ test('migration rechecks only this month and preserves old monthly awards histor
     VALUES('h','alice','2026-01','streak',60,'2026-01-14T00:00:00Z')`).run()
   const oldCount=db.prepare("SELECT COUNT(*) AS n FROM monthly_achievement_awards WHERE month_on='2026-01'").get().n
   db.exec(readFileSync(new URL('../migrations/0052_achievement_thresholds.sql',import.meta.url),'utf8'))
+   db.exec(readFileSync(new URL('../migrations/0069_yearly_routine_type.sql',import.meta.url),'utf8'))
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM monthly_achievement_awards WHERE badge_id='master' AND month_on=?").get(month).n,0)
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM monthly_achievement_awards WHERE month_on='2026-01'").get().n,oldCount)
   for(let i=20;i<30;i++)insert(db,{id:'new-master-'+i,day:month+'-02'})
