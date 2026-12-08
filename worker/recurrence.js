@@ -42,6 +42,12 @@ export function dueOn(rule,date) {
       const wd=new Date(date+'T00:00:00Z').getUTCDay()
       return Array.isArray(c.weekdays)&&c.weekdays.includes(wd) && (!c.excludeJapaneseHolidays||isJapaneseWorkday(date))
     }
+    case 'yearly': {
+      const [year,month,day]=date.split('-').map(Number)
+      const [,anchorMonth,anchorDay]=rule.anchor_date.split('-').map(Number)
+      const last=new Date(Date.UTC(year,month,0)).getUTCDate()
+      return month===anchorMonth&&day===Math.min(anchorDay,last)
+    }
     case 'monthly': {
       const [year,month,day]=date.split('-').map(Number)
       if(c.mode==='weekday'){
@@ -69,7 +75,7 @@ export function dueOn(rule,date) {
   }
 }
 export function validateRule(r){
-  if(!r||!['daily','weekly','monthly','interval','workday'].includes(r.repeatType))return false
+  if(!r||!['daily','weekly','monthly','yearly','interval','workday'].includes(r.repeatType))return false
   const c=r.repeatConfig||{}
   if(r.repeatType==='workday')return true
   if(r.repeatType==='weekly')return Array.isArray(c.weekdays)&&c.weekdays.length>0&&c.weekdays.length<=7&&
@@ -142,7 +148,7 @@ export function lastScheduledBefore(rule,date){
     }catch{return null}
   }
   const max=rule.repeat_type==='monthly'?(monthlyByWeekday?400:65):
-    rule.repeat_type==='daily'?1:35
+    rule.repeat_type==='yearly'?370:rule.repeat_type==='daily'?1:35
   const d=new Date(date+'T00:00:00Z')
   for(let i=1;i<=max&&i<=age;i++){
     d.setUTCDate(d.getUTCDate()-1)
