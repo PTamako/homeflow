@@ -1162,14 +1162,14 @@ test('missed weekly and monthly occurrences expire; later cycles are independent
  const day=(date)=>ask('/api/routines/today?date='+date,'GET',undefined,owner)
  const tuesday=await day('2026-11-03')
  assert.equal(tuesday.body.items.some(x=>x.id===weekly.body.id),false)
- const missedHistory=await ask('/api/routines/period-history?scope=history&limit=5','GET',undefined,owner)
+ const missedHistory=await ask('/api/routines/period-history?scope=history&year=2026&month=11&limit=10','GET',undefined,owner)
  assert.ok(missedHistory.body.items.some(x=>x.id===weekly.body.id&&x.periodOn==='2026-11-02'&&x.status==='missed'))
  const marked=await ask('/api/routines/'+weekly.body.id+'/mark','POST',
    {date:'2026-11-02',status:'skipped'},owner)
  assert.equal(marked.status,200,JSON.stringify(marked.body))
  const sameDay=await day('2026-11-03')
  assert.equal(sameDay.body.items.some(x=>x.id===weekly.body.id),false)
- const skippedHistory=await ask('/api/routines/period-history?scope=history&limit=5','GET',undefined,owner)
+ const skippedHistory=await ask('/api/routines/period-history?scope=history&year=2026&month=11&limit=10','GET',undefined,owner)
  assert.ok(skippedHistory.body.items.some(x=>x.id===weekly.body.id&&x.status==='skipped'))
  const wednesday=await day('2026-11-04')
  assert.equal(wednesday.body.items.some(x=>x.id===weekly.body.id),false,
