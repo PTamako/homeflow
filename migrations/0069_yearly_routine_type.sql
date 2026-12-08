@@ -58,30 +58,8 @@ ALTER TABLE routines_yearly_new RENAME TO routines;
 CREATE INDEX idx_routines_household ON routines(household_id,enabled);
 CREATE INDEX idx_routines_next_due ON routines(household_id,enabled,next_due_on);
 
-INSERT INTO routine_marks(routine_id,occurrence_on,completed_at,completed_by,skipped_at)
-SELECT routine_id,occurrence_on,completed_at,completed_by,skipped_at
-FROM routine_marks_yearly_backup;
-
-INSERT INTO routine_occurrence_assignments(
-  household_id,routine_id,occurrence_on,assignee_user_id,bonus_points,
-  created_at,updated_at,second_assignee_user_id
-)
-SELECT
-  household_id,routine_id,occurrence_on,assignee_user_id,bonus_points,
-  created_at,updated_at,second_assignee_user_id
-FROM routine_occurrence_assignments_yearly_backup;
-
-UPDATE pet_health_records
-SET source_routine_id=(
-  SELECT source_routine_id FROM pet_health_routine_yearly_backup
-  WHERE pet_health_routine_yearly_backup.id=pet_health_records.id
-)
-WHERE id IN (SELECT id FROM pet_health_routine_yearly_backup);
-
-DROP TABLE routine_marks_yearly_backup;
-DROP TABLE routine_occurrence_assignments_yearly_backup;
-DROP TABLE pet_health_routine_yearly_backup;
-
+-- Restore achievement views before routine marks are reinserted: their
+-- completion triggers query monthly_achievement_eligible.
 CREATE VIEW monthly_achievement_progress AS
 WITH events AS (
  SELECT c.household_id AS household_id,c.earner_user_id AS user_id,
@@ -147,6 +125,30 @@ WHERE (b.metric='tasks' AND p.task_done>=b.target)
    OR (b.metric='weekly' AND p.weekly_wins>=b.target)
    OR (b.metric='pet' AND p.pet_care_done>=b.target)
    OR (b.metric='streak' AND p.longest_streak>=b.target);
+
+INSERT INTO routine_marks(routine_id,occurrence_on,completed_at,completed_by,skipped_at)
+SELECT routine_id,occurrence_on,completed_at,completed_by,skipped_at
+FROM routine_marks_yearly_backup;
+
+INSERT INTO routine_occurrence_assignments(
+  household_id,routine_id,occurrence_on,assignee_user_id,bonus_points,
+  created_at,updated_at,second_assignee_user_id
+)
+SELECT
+  household_id,routine_id,occurrence_on,assignee_user_id,bonus_points,
+  created_at,updated_at,second_assignee_user_id
+FROM routine_occurrence_assignments_yearly_backup;
+
+UPDATE pet_health_records
+SET source_routine_id=(
+  SELECT source_routine_id FROM pet_health_routine_yearly_backup
+  WHERE pet_health_routine_yearly_backup.id=pet_health_records.id
+)
+WHERE id IN (SELECT id FROM pet_health_routine_yearly_backup);
+
+DROP TABLE routine_marks_yearly_backup;
+DROP TABLE routine_occurrence_assignments_yearly_backup;
+DROP TABLE pet_health_routine_yearly_backup;
 
 CREATE TRIGGER points_routine_permanent_delete
 AFTER DELETE ON routines
