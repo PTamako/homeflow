@@ -73,7 +73,8 @@ MIGRATIONS=[
     "0065_extend_active_sessions_to_30_days.sql",
     "0066_prepaid_owner_alert_observations.sql",
     "0067_prepaid_upper_alert_observations.sql",
-    "0068_credit_card_spending_alert_deliveries.sql"
+    "0068_credit_card_spending_alert_deliveries.sql",
+    "0069_yearly_routine_type.sql"
 ]
 files={p.name for p in (ROOT/"migrations").glob("*.sql")}
 assert files==set(MIGRATIONS),f"Unregistered migration files: {files-set(MIGRATIONS)}, missing: {set(MIGRATIONS)-files}"
@@ -191,6 +192,10 @@ db.execute("INSERT INTO users(id,login_name,password_salt,password_verifier) VAL
 db.execute("INSERT INTO household_members(household_id,user_id,role) VALUES('primary','u-1','owner')")
 db.execute("INSERT INTO tasks(id,household_id,creator_user_id,visibility,title) VALUES('task','primary','u-1','private','test')")
 assert db.execute("SELECT COUNT(*) FROM tasks WHERE household_id='primary'").fetchone()[0]==1
+db.execute("""INSERT INTO routines
+  (id,household_id,created_by,visibility,title,repeat_type,repeat_config,anchor_date)
+  VALUES('yearly-routine','primary','u-1','private','Annual check','yearly','{}','2026-10-01')""")
+assert db.execute("SELECT repeat_type FROM routines WHERE id='yearly-routine'").fetchone()[0]=="yearly"
 try:
     db.execute("INSERT INTO tasks(id,household_id,creator_user_id,visibility,title) VALUES('bad','missing','u-1','private','bad')")
 except sqlite3.IntegrityError:
