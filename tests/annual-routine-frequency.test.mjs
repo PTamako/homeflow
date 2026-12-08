@@ -13,7 +13,7 @@ test('yearly routine repeats on the same month and day',()=>{
  assert.equal(dueOn(r,'2027-09-30'),false)
  assert.equal(nextRoutineDue(r,'2026-10-02'),'2027-10-01')
  assert.equal(currentRoutinePeriod(r,'2027-10-01'),'2027-10-01')
- assert.equal(lastScheduledBefore(r,'2027-10-02'),'2026-10-01')
+ assert.equal(lastScheduledBefore(r,'2027-10-02'),'2027-10-01')
 })
 
 test('yearly February 29 rule runs on February 28 in non-leap years',()=>{
