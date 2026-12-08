@@ -42,7 +42,7 @@ export function nextRoutineDue(rule,date){
   const start=date>anchor?date:anchor
   // When a rule picks only e.g. the fifth Tuesday, some months do not have
   // an occurrence. A bounded year window covers those sparse selections.
-  const max=rule.repeat_type==='monthly'&&config.mode==='weekday'?400:65
+  const max=rule.repeat_type==='yearly'?370:rule.repeat_type==='monthly'&&config.mode==='weekday'?400:65
   for(let n=0;n<=max;n++){
     const candidate=addDays(start,n)
     if(dueOn(rule,candidate))return candidate
