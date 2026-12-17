@@ -44,10 +44,10 @@ async function call(db,session,method='GET',id,kind='empty',notify){
 }
 async function wallet(db,person){return (await pointsRoute(new Request('https://homeflow.invalid/api/points'),db,person)).json()}
 
-test('15% empty-outcome lottery pool preserves proportional odds for every other prize',()=>{
+test('15% empty and 48% six-point lottery odds redistribute the remainder proportionally',()=>{
  assert.equal(lotteryOdds.reduce((n,x)=>n+x.rate,0),100)
- assert.deepEqual(lotteryOdds.map(x=>x.rate),[15,52.3,18.3,2.6,0.4,0.3,5.2,1.3,4.6])
- for(const [roll,expected] of [[0,'empty'],[.1499,'empty'],[.15,'six'],[.6729,'six'],[.673,'ten'],[.8559,'ten'],[.856,'twenty'],[.8819,'twenty'],[.882,'fifty'],[.8859,'fifty'],[.886,'double'],[.8889,'double'],[.889,'ticket'],[.9409,'ticket'],[.941,'shop'],[.9539,'shop'],[.954,'wish'],[.99999,'wish']])
+ assert.deepEqual(lotteryOdds.map(x=>x.rate),[15,48,20.7,2.9,0.5,0.3,5.9,1.5,5.2])
+ for(const [roll,expected] of [[0,'empty'],[.1499,'empty'],[.15,'six'],[.6299,'six'],[.63,'ten'],[.8369,'ten'],[.837,'twenty'],[.8659,'twenty'],[.866,'fifty'],[.8709,'fifty'],[.871,'double'],[.8739,'double'],[.874,'ticket'],[.9329,'ticket'],[.933,'shop'],[.9479,'shop'],[.948,'wish'],[.99999,'wish']])
    assert.equal(lotteryPrize(roll).kind,expected)
 })
 
