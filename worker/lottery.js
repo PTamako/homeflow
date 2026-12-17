@@ -7,15 +7,15 @@ const MONTHLY_LIMIT=10
 const HISTORY_PAGE_SIZE=5
 const MAX_HISTORY_PAGE=10000
 export const lotteryOdds=[
-  {kind:'empty',rate:35,points:0,label:'空手而归'},
-  {kind:'six',rate:40,points:6,label:'幸运小赚 · 6 积分'},
-  {kind:'ten',rate:14,points:10,label:'10 积分'},
-  {kind:'twenty',rate:2,points:20,label:'20 积分'},
-  {kind:'fifty',rate:0.3,points:50,label:'50 积分'},
-  {kind:'double',rate:0.2,points:null,label:'传说翻倍 · 80～200 积分'},
-  {kind:'ticket',rate:4,points:0,label:'免费抽奖券 · 60 天'},
-  {kind:'shop',rate:1,points:0,label:'商城 95 折券 · 90 天'},
-  {kind:'wish',rate:3.5,points:0,label:'心愿加速券 ¥100 · 90 天'}
+  {kind:'empty',rate:15,points:0,label:'空手而归'},
+  {kind:'six',rate:48,points:6,label:'幸运小赚 · 6 积分'},
+  {kind:'ten',rate:20.7,points:10,label:'10 积分'},
+  {kind:'twenty',rate:2.9,points:20,label:'20 积分'},
+  {kind:'fifty',rate:0.5,points:50,label:'50 积分'},
+  {kind:'double',rate:0.3,points:null,label:'传说翻倍 · 80～200 积分'},
+  {kind:'ticket',rate:5.9,points:0,label:'免费抽奖券 · 60 天'},
+  {kind:'shop',rate:1.5,points:0,label:'商城 95 折券 · 90 天'},
+  {kind:'wish',rate:5.2,points:0,label:'心愿加速券 ¥100 · 90 天'}
 ]
 
 // Crypto randomness is independent of user-supplied requests and wallet balance.
