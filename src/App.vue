@@ -59,7 +59,7 @@ const updateReady=ref(false)
 // The production build and its stamped Service Worker share the same commit SHA.
 // Never infer an update from controllerchange alone: initial PWA control and
 // worker activation are normal lifecycle events, not proof of a newer release.
-const APP_RELEASE=import.meta.env.VITE_APP_VERSION||'dev'
+const APP_RELEASE=(import.meta.env.VITE_APP_VERSION||'dev').slice(0,12)
 let lastServiceWorkerCheck=0
 function getControllerRelease():Promise<string|null>{
   const controller=navigator.serviceWorker?.controller
