@@ -113,6 +113,16 @@ self.addEventListener('activate',event=>{
     await self.clients.claim()
   })())
 })
+// Report the exact release that controls this page. The app compares this
+// with its own build SHA so controller acquisition is never mistaken for an update.
+self.addEventListener('message',event=>{
+  if(event.data?.type!=='HOMEFLOW_GET_VERSION')return
+  const version=CACHE.match(/-([a-f0-9]{12})$/)?.[1]||'dev'
+  const reply={type:'HOMEFLOW_SW_VERSION',version}
+  if(event.ports?.[0])event.ports[0].postMessage(reply)
+  else event.source?.postMessage(reply)
+})
+
 self.addEventListener('fetch',event=>{
   const req=event.request,url=new URL(req.url)
   if(req.method!=='GET'||url.origin!==self.location.origin||url.pathname==='/api'||

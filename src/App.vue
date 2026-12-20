@@ -56,11 +56,41 @@ let sessionReloading=false
 const oauthLanding=window.location.pathname==='/authorize'
 const authFailure=ref('')
 const updateReady=ref(false)
-let hadServiceWorkerController=false
+// The production build and its stamped Service Worker share the same commit SHA.
+// Never infer an update from controllerchange alone: initial PWA control and
+// worker activation are normal lifecycle events, not proof of a newer release.
+const APP_RELEASE=import.meta.env.VITE_APP_VERSION||'dev'
 let lastServiceWorkerCheck=0
+function getControllerRelease():Promise<string|null>{
+  const controller=navigator.serviceWorker?.controller
+  if(!controller||typeof MessageChannel==='undefined')return Promise.resolve(null)
+  return new Promise(resolve=>{
+    const channel=new MessageChannel()
+    let settled=false
+    const finish=(version:string|null)=>{
+      if(settled)return
+      settled=true
+      window.clearTimeout(timeout)
+      channel.port1.close()
+      resolve(version)
+    }
+    const timeout=window.setTimeout(()=>finish(null),3000)
+    channel.port1.onmessage=event=>{
+      const payload=event.data
+      finish(payload?.type==='HOMEFLOW_SW_VERSION'&&typeof payload.version==='string'
+        ?payload.version:null)
+    }
+    try{controller.postMessage({type:'HOMEFLOW_GET_VERSION'},[channel.port2])}
+    catch{finish(null)}
+  })
+}
+async function syncUpdateAvailability(){
+  if(APP_RELEASE==='dev'||!('serviceWorker' in navigator))return
+  const activeRelease=await getControllerRelease()
+  if(activeRelease)updateReady.value=activeRelease!==APP_RELEASE
+}
 function onServiceWorkerChanged(){
-  if(hadServiceWorkerController)updateReady.value=true
-  hadServiceWorkerController=true
+  void syncUpdateAvailability()
 }
 function checkServiceWorkerUpdate(){
   if(!('serviceWorker' in navigator)||!navigator.onLine||document.visibilityState!=='visible')return
@@ -75,6 +105,21 @@ async function refreshToLatest(){
     message:'将从网络重新加载。尚未保存的输入内容会丢失，请先确认已保存。'}))return
   // An installed iOS PWA may resume an old JS snapshot. A unique navigation
   // URL re-requests the HTML shell instead of just resuming that snapshot.
+  // Make sure the worker for this exact app build has activated before
+  // reloading. Otherwise iOS may reopen the old worker/app pair and prompt again.
+  if(APP_RELEASE!=='dev'&&navigator.serviceWorker?.controller){
+    try{await navigator.serviceWorker.getRegistration().then(reg=>reg?.update())}catch{}
+    const deadline=Date.now()+15000
+    let activeRelease=await getControllerRelease()
+    while(activeRelease!==APP_RELEASE&&Date.now()<deadline){
+      await new Promise(resolve=>window.setTimeout(resolve,300))
+      activeRelease=await getControllerRelease()
+    }
+    if(activeRelease!==APP_RELEASE){
+      notify('新版本仍在准备中，请稍后再试。','warning')
+      return
+    }
+  }
   const target=new URL(window.location.href)
   target.searchParams.set('_hf_refresh',String(Date.now()))
   window.location.replace(target.pathname+target.search+target.hash)
@@ -844,8 +889,8 @@ onMounted(async()=>{
   }catch{}
   // Authorization should not start HomeFlow task sync, Push or 25-second D1 polls.
   if(oauthLanding)return
-  hadServiceWorkerController=!!navigator.serviceWorker?.controller
   navigator.serviceWorker?.addEventListener('controllerchange',onServiceWorkerChanged)
+  void syncUpdateAvailability()
   checkServiceWorkerUpdate()
   navigator.serviceWorker?.addEventListener('message',onPushMessage)
   window.addEventListener('homeflow-badge-refresh',refreshNotificationCount)
