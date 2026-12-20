@@ -1,7 +1,10 @@
 name: Deploy HomeFlow
 on:
-  # Explicit dispatch only; a regular main push must never publish production.
-  # No Preview resources are ever created.
+  # One explicitly approved release commit may trigger production deployment.
+  # The push job guard below requires the exact approval marker in its commit message.
+  push:
+    branches: [main]
+  # Manual releases remain available with the same explicit confirmation.
   workflow_dispatch:
     inputs:
       release_confirmation:
@@ -17,7 +20,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_confirmation == 'HOMEFLOW_RELEASE_APPROVED' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_confirmation == 'HOMEFLOW_RELEASE_APPROVED') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-homeflow-approved]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
