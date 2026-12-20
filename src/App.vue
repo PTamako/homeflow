@@ -111,11 +111,13 @@ async function refreshToLatest(){
     try{await navigator.serviceWorker.getRegistration().then(reg=>reg?.update())}catch{}
     const deadline=Date.now()+15000
     let activeRelease=await getControllerRelease()
-    while(activeRelease!==APP_RELEASE&&Date.now()<deadline){
+    // This page is the old build when an update is available. Wait for the
+    // controller to move AWAY from this build, then reload the latest shell.
+    while((!activeRelease||activeRelease===APP_RELEASE)&&Date.now()<deadline){
       await new Promise(resolve=>window.setTimeout(resolve,300))
       activeRelease=await getControllerRelease()
     }
-    if(activeRelease!==APP_RELEASE){
+    if(!activeRelease||activeRelease===APP_RELEASE){
       notify('新版本仍在准备中，请稍后再试。','warning')
       return
     }
