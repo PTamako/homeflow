@@ -23,5 +23,5 @@ test('history backfill is offered only for an incomplete occurrence in the previ
 
 test('one-time and recurring backfill use their existing completion endpoints',()=>{
   assert.match(life,/api\('\/tasks\/'\+t\.id,'PATCH',\{completed:true\}\)/)
-  assert.match(life,/api\('\/routines\/'\+r\.id,'POST',[\s\S]*?status:'completed',backfill:true/)
+  assert.match(life,/api\('\/routines\/'\+r\.id\+'\/mark','POST',[\s\S]*?status:'completed',backfill:true/)
 })
