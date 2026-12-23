@@ -3,7 +3,7 @@ import {BIRTHDAY_PROFILES_SQL,mergeProfileBirthdays} from './birthdays.js'
 import {listFilters,listPage} from './list-pagination.js'
 import {sortPlanTasks,taskUrgencyKey} from '../src/plan-task-sort.mjs'
 import {nextAnniversary,validateRule,addDays,intervalStartsOnAnchor} from './recurrence.js'
-import {currentRoutinePeriod,nextEarlyPeriod,isCompletionInterval,jstDate,jstToday,routineVersions} from './routine-periods.js'
+import {currentRoutinePeriod,nextEarlyPeriod,isCompletionInterval,isClosedRoutinePeriod,jstDate,jstToday,routineVersions} from './routine-periods.js'
 import {enrichRoutineList,routineHistory,routinePeriodDetail} from './routine-history.js'
 import {isJapaneseWorkday} from './jp-holidays.js'
 import {readTodayRows} from './today-source-read.js'
@@ -288,7 +288,20 @@ export async function lifeRoute(request,db,path,session,onComplete=null,options=
       const original=currentRoutinePeriod(older,recordOn)
       if(!existing||original!==periodOn)return json({error:'legacy_mark_mismatch'},409)
     }
-    if(periodOn!==current&&!early&&!existing)return json({error:'period_not_current'},409)
+    // Backfill may close only a genuine, missed calendar occurrence from the
+    // previous seven JST dates. Completion is still stamped today and uses
+    // this same routine-mark path for points, notifications and pet care.
+    const backfillVersion=body.backfill===true?
+      routineVersions(rule).find(v=>periodOn>=v.validFrom&&
+        (!v.validUntil||periodOn<v.validUntil)):null
+    const backfill=body.backfill===true&&body.status==='completed'&&
+      actual===jstToday()&&periodOn<actual&&periodOn>=addDays(actual,-7)&&
+      recordOn===periodOn&&!!backfillVersion&&
+      currentRoutinePeriod(backfillVersion,periodOn)===periodOn&&
+      isClosedRoutinePeriod(backfillVersion,periodOn,actual)&&!existing?.skipped_at
+    if(body.backfill===true&&!backfill)
+      return json({error:'backfill_period_invalid'},409)
+    if(periodOn!==current&&!early&&!existing&&!backfill)return json({error:'period_not_current'},409)
     if(early&&current&&current!==periodOn){
       const prior=await db.prepare(`SELECT completed_at,skipped_at FROM routine_marks
         WHERE routine_id=?1 AND occurrence_on=?2`).bind(id,current).first()

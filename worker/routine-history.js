@@ -180,12 +180,33 @@ export async function routineHistory(db,request,session){
     (filters.outcome==='skipped'&&row.status==='skipped')||
     (filters.outcome==='missed'&&row.status==='missed'))
   const items=matching.slice(0,filters.limit)
+  // Return assignment data for the exact historical occurrence, so the UI
+  // offers backfill only to a member permitted to complete that period.
+  const assignmentByPeriod=new Map()
+  for(let offset=0;offset<items.length;offset+=40){
+    const chunk=items.slice(offset,offset+40)
+    const pairs=chunk.map(()=>'(routine_id=? AND occurrence_on=?)').join(' OR ')
+    const assignmentSql='SELECT routine_id,occurrence_on,'+
+      'assignee_user_id AS assigneeUserId,second_assignee_user_id AS secondAssigneeUserId '+
+      'FROM routine_occurrence_assignments WHERE household_id=? AND ('+pairs+')'
+    const {results:assigned}=await db.prepare(assignmentSql)
+      .bind(session.household_id,...chunk.flatMap(row=>[row.id,row.periodOn])).all()
+    for(const item of assigned||[])
+      assignmentByPeriod.set(markerKey(item.routine_id,item.occurrence_on),item)
+  }
+  const ruleById=new Map(rules.map(rule=>[rule.id,rule]))
+  const enrichedItems=items.map(row=>{
+    const rule=ruleById.get(row.id)
+    return {...row,assigned_to:rule?.assigned_to||null,
+      reminder_only:rule?.reminder_only||0,deletedAt:rule?.deleted_at||null,
+      currentAssignment:assignmentByPeriod.get(markerKey(row.id,row.periodOn))||null}
+  })
   // If a bounded scan found fewer matches than requested, advance the cursor
   // beyond the scanned rows, not beyond the last matching one. This avoids
   // losing old matches and lets a sparse status filter reach older periods.
   const next=matching.length>filters.limit?items.at(-1):
     unique.length>filters.limit?unique.at(-1):null
-  return json({items,nextCursor:next?next.periodOn+'|'+next.id:null})
+  return json({items:enrichedItems,nextCursor:next?next.periodOn+'|'+next.id:null})
 }
 
 export async function routinePeriodDetail(db,rule,on,session){

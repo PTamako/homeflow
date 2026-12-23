@@ -660,6 +660,11 @@ function countdown(date:string){
   return days<=0?'今天':days===1?'明天 · 倒计时 1 天':'倒计时 '+days+' 天'
 }
 function routineNextDue(r:Row){return String(r.nextDueOn||r.next_due_on||'')}
+function isRecentMissedPeriod(date:string){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>=today())return false
+  const age=(Date.parse(today()+'T00:00:00Z')-Date.parse(date+'T00:00:00Z'))/86400000
+  return Number.isInteger(age)&&age>=1&&age<=7
+}
 function canCompleteRoutineEarly(r:Row){return !!r.earlyPeriodOn&&r.enabled!==0}
 async function completeRoutineEarly(r:Row){
   if(!canCompleteRoutineEarly(r)||busy.value||!routineCompletable(r))return
@@ -677,6 +682,15 @@ async function completeCurrentRoutine(r:Row,status:'completed'|'skipped'){
   await update(()=>api('/routines/'+r.id+'/mark','POST',
     {date:today(),periodOn:r.currentPeriodOn,status}),
     status==='completed'?'本期已完成':'本期已跳过')
+  if(!error.value)emit('tasksChanged')
+}
+async function backfillRoutine(r:Row){
+  if(r.status!=='missed'||r.deletedAt||!isRecentMissedPeriod(r.periodOn)||
+     busy.value||!routineCompletable(r))return
+  if(!await confirmAction({title:'补录定期任务',confirmLabel:'确认补录',
+    message:'确认补录「'+r.title+'」在 '+r.periodOn+' 的本期完成？系统会按今天记录实际补录日期，并执行原有积分及宠物护理联动。'}))return
+  await update(()=>api('/routines/'+r.id+'/mark','POST',
+    {date:today(),periodOn:r.periodOn,status:'completed',backfill:true}),'定期任务已补录完成')
   if(!error.value)emit('tasksChanged')
 }
 async function undoRoutineHistory(r:Row){
@@ -1649,7 +1663,10 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
               </small>
               <div class="plan-task-footer">
                 <span class="plan-task-next">{{ r.periodOn }} 期<template v-if="r.completedOn"> · 实际 {{ r.completedOn }}</template></span>
-                <button v-if="r.status!=='missed'" type="button" class="routine-text-action" :disabled="busy"
+                <button v-if="r.status==='missed'&&!r.deletedAt&&isRecentMissedPeriod(r.periodOn)&&routineCompletable(r)"
+                  type="button" class="routine-text-action" :disabled="busy"
+                  @click="backfillRoutine(r)">补录</button>
+                <button v-else-if="r.status!=='missed'" type="button" class="routine-text-action" :disabled="busy"
                   @click="undoRoutineHistory(r)">撤销</button>
               </div>
               <button v-if="isFocused(r)&&props.focusPlanFromToday" type="button" class="life-return" @click="emit('backToToday')">返回今天</button>
@@ -1789,7 +1806,9 @@ watch(draftMemoryYear,value=>{if(!value)draftMemoryMonth.value=''})
             </div>
             <div v-if="planScope==='history'" class="plan-task-footer">
               <span class="plan-task-next">{{ t.dueOn?'计划 '+t.dueOn:'无截止日期' }}</span>
-              <button v-if="t.completedAt&&canUndoOnce(t)" type="button" class="routine-text-action"
+              <button v-if="!t.completedAt&&t.dueOn&&isRecentMissedPeriod(t.dueOn)&&taskCompletable(t)"
+                type="button" class="routine-text-action" :disabled="busy" @click="completeOnce(t)">补录</button>
+              <button v-else-if="t.completedAt&&canUndoOnce(t)" type="button" class="routine-text-action"
                 :disabled="busy" @click="undoOnce(t)">撤销</button>
             </div>
             </SwipeActions>

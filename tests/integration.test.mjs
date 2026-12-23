@@ -1195,6 +1195,62 @@ test('missed weekly and monthly occurrences expire; later cycles are independent
  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM routines').get().n,2)
  sqlite.close()
 })
+test('recent missed routine periods can be backfilled today, but periods older than seven days cannot',async()=>{
+ const {db,sqlite}=makeDb()
+ const env={APP_ENV:'preview',DB:db,HOMEFLOW_BOOTSTRAP_SECRET:'example-secret-for-test-012345678901234'}
+ const ask=(path,method='GET',body,cookie)=>sendAtMarkDate(env,path,method,body,cookie)
+ const boot=await ask('/api/auth/bootstrap','POST',{
+   loginName:'routine-backfill-owner',password:'a-long-test-password-1234',
+   displayName:'主人',householdName:'小家',bootstrapSecret:env.HOMEFLOW_BOOTSTRAP_SECRET})
+ assert.equal(boot.status,201,JSON.stringify(boot.body))
+ const owner=extractCookie(boot.cookie)
+ const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10)
+ const plus=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
+ const recentDue=plus(today,-1)
+ const recentWeekday=new Date(recentDue+'T00:00:00Z').getUTCDay()
+ const recent=await ask('/api/routines','POST',{
+   title:'昨日未完成的定期事项',repeatType:'weekly',
+   repeatConfig:{weekdays:[recentWeekday]},anchorDate:recentDue,visibility:'household'
+ },owner)
+ assert.equal(recent.status,201,JSON.stringify(recent.body))
+ const oldDue=plus(today,-8)
+ const oldWeekday=new Date(oldDue+'T00:00:00Z').getUTCDay()
+ const old=await ask('/api/routines','POST',{
+   title:'八天前未完成的定期事项',repeatType:'weekly',
+   repeatConfig:{weekdays:[oldWeekday]},anchorDate:oldDue,visibility:'household'
+ },owner)
+ assert.equal(old.status,201,JSON.stringify(old.body))
+
+ const oldAttempt=await ask('/api/routines/'+old.body.id+'/mark','POST',{
+   date:today,periodOn:oldDue,status:'completed',backfill:true
+ },owner)
+ assert.equal(oldAttempt.status,409,JSON.stringify(oldAttempt.body))
+ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM routine_marks WHERE routine_id=?')
+   .get(old.body.id).n,0)
+
+ const saved=await ask('/api/routines/'+recent.body.id+'/mark','POST',{
+   date:today,periodOn:recentDue,status:'completed',backfill:true
+ },owner)
+ assert.equal(saved.status,200,JSON.stringify(saved.body))
+ const mark=sqlite.prepare('SELECT completed_at,completed_by FROM routine_marks WHERE routine_id=? AND occurrence_on=?')
+   .get(recent.body.id,recentDue)
+ assert.ok(mark?.completed_at)
+ assert.equal(mark.completed_by,sqlite.prepare('SELECT id FROM users WHERE login_name=?')
+   .get('routine-backfill-owner').id)
+ assert.equal(new Date(Date.parse(mark.completed_at)+9*3600000).toISOString().slice(0,10),today)
+
+ const history=await ask('/api/routines/period-history?scope=history&limit=20','GET',undefined,owner)
+ const entry=history.body.items.find(x=>x.id===recent.body.id&&x.periodOn===recentDue)
+ assert.equal(entry?.status,'completed',JSON.stringify(history.body))
+ assert.equal(entry.completedOn,today)
+ const replay=await ask('/api/routines/'+recent.body.id+'/mark','POST',{
+   date:today,periodOn:recentDue,status:'completed',backfill:true
+ },owner)
+ assert.equal(replay.status,200)
+ assert.equal(replay.body.unchanged,true)
+ sqlite.close()
+})
+
 test('workday routines do not roll into Japanese weekends and daily marks reset each day',async()=>{
  const {db,sqlite}=makeDb()
  const env={APP_ENV:'preview',DB:db,HOMEFLOW_BOOTSTRAP_SECRET:'example-secret-for-test-012345678901234'}
