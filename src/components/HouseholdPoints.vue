@@ -938,7 +938,7 @@ const dateText=(stamp:string)=>stamp?new Date(stamp).toLocaleDateString('zh-CN',
        <small class="reward-credit-help">大于 0 时，兑换人须选择已关联累计储值的心愿。属于家庭奖励额度，不是实际存款。</small>
        <label class="checkbox-line"><input v-model="formActive" type="checkbox"/> 上架</label>
        <p v-if="error" role="alert" aria-live="polite" class="points-error">{{ error }}</p>
-       <button type="submit" class="save-btn" :disabled="busy" @click.prevent="saveReward">{{ busy?'保存中…':'保存奖励' }}</button>
+       <button type="button" class="save-btn" :disabled="busy" @click="saveReward">{{ busy?'保存中…':'保存奖励' }}</button>
      </form>
      </EditBottomSheet>
      <div v-if="recentGroupOrders.length" class="pool-section">

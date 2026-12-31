@@ -6,7 +6,7 @@ const source=readFileSync(new URL('../src/components/HouseholdPoints.vue',import
 
 test('reward editor saves on an explicit iOS tap and still supports Enter submission',()=>{
  assert.match(source,/<form class="reward-form" @submit\.prevent="saveReward">/)
- assert.match(source,/<button type="submit" class="save-btn" :disabled="busy" @click\.prevent="saveReward">/)
+ assert.match(source,/<button type="button" class="save-btn" :disabled="busy" @click="saveReward">/)
  assert.match(source,/<p v-if="error" role="alert" aria-live="polite" class="points-error">\{\{ error \}\}<\/p>/)
 })
 
