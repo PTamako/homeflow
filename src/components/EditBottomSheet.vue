@@ -1,14 +1,20 @@
 <script lang="ts">
 let activeSheetLocks=0
 let sheetOrder=0
-// Only the topmost sheet may receive focus or pointer events. Nested pickers
-// remain independently dismissible without exposing the underlying form.
+// Only connected sheets participate in stacking. A detached Teleport node
+// must never make a newer, visible sheet inert.
 const sheetLayers:Array<{node:HTMLElement;z:number}>=[]
 function syncSheetLayers(){
+ for(let index=sheetLayers.length-1;index>=0;index--){
+  if(!sheetLayers[index].node.isConnected)sheetLayers.splice(index,1)
+ }
  const top=sheetLayers.reduce((highest,item)=>item.z>highest?item.z:highest,0)
  for(const item of sheetLayers){
   const hidden=item.z!==top
-  item.node.inert=hidden
+  // The higher sheet's full-screen scrim already blocks pointer input to
+  // lower sheets. Do not use inert here: a stale inert state can leave the
+  // visible Teleport dialog on screen but make every control unresponsive.
+  item.node.inert=false
   if(hidden)item.node.setAttribute('aria-hidden','true')
   else item.node.removeAttribute('aria-hidden')
  }
