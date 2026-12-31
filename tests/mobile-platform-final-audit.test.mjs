@@ -51,7 +51,8 @@ test('all destructive and money actions retain a cancellable and explicit mobile
 test('photo deletion confirmation overlays the fullscreen viewer without swallowing toasts',()=>{
  const photo=source('src/components/PhotoViewer.vue')
  assert.match(photo,/.photo-viewer-layer\{[^}]*z-index:11000/)
- assert.match(modal,/props.priority==='confirmation'\?11500:10000/)
+ assert.match(modal,/props.priority==='confirmation'\?1000000:10000/)
+ assert.match(modal,/layerZIndex\.value=\(props\.priority==='confirmation'\?1000000:10000\)\+\(\+\+sheetOrder\)/)
  assert.match(confirm,/priority="confirmation"/)
  const toast=source('src/components/PageToast.vue')
  assert.match(toast,/z-index:12000/)
@@ -63,7 +64,9 @@ test('photo deletion confirmation overlays the fullscreen viewer without swallow
 
 test('nested bottom sheets prevent background interaction, restore focus and scroll position',()=>{
  assert.match(modal,/const sheetLayers:Array<\{node:HTMLElement;z:number\}>/m)
- assert.match(modal,/item.node.inert=hidden/)
+ assert.match(modal,/item.node.inert=false/)
+ assert.match(modal,/item.node.style.pointerEvents=hidden\?'none':'auto'/)
+ assert.doesNotMatch(modal,/item.node.inert=hidden/)
  assert.match(modal,/item.node.setAttribute\('aria-hidden','true'\)/)
  assert.match(modal,/syncSheetLayers\(\)/)
  assert.match(modal,/layer.value.removeAttribute\('aria-hidden'\)/)
