@@ -475,8 +475,11 @@ async function mutate(work:()=>Promise<unknown>,success:string){
  finally{busy.value=false}
 }
 async function saveReward(){
- const cost=Number(formCost.value),stock=formStock.value.trim()===''?null:Number(formStock.value)
- const credit=Number(formCredit.value.trim()||0)
+ const cost=Number(formCost.value)
+ const stockText=String(formStock.value??'').trim()
+ const creditText=String(formCredit.value??'').trim()
+ const stock=stockText===''?null:Number(stockText)
+ const credit=Number(creditText||0)
  if(!formTitle.value.trim()||!Number.isInteger(cost)||cost<10||cost>10000||
     (stock!==null&&(!Number.isInteger(stock)||stock<0||stock>9999))||
     !Number.isSafeInteger(credit)||credit<0||credit>100000){
