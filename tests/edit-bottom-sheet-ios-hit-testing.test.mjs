@@ -16,7 +16,7 @@ test('bottom sheet content preserves vertical scrolling and interactive controls
  assert.match(source,/\.edit-sheet-content :deep\(button\)\{touch-action:manipulation\}/)
 })
 
-test('detached Teleport layers are pruned and cannot inert the visible sheet',()=>{
+test('detached Teleport layers are pruned while nested sheets keep inert protection',()=>{
  assert.match(source,/node\.isConnected\)sheetLayers\.splice\(index,1\)/)
- assert.match(source,/item\.node\.inert=false/)
+ assert.match(source,/item\.node\.inert=hidden/)
 })
