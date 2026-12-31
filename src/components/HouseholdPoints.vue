@@ -396,13 +396,14 @@ function resetForm(){
  formDescription.value='';formCost.value='100';formStock.value='';formActive.value=true;formCredit.value='0'
 }
 function editReward(reward:Reward){
+ error.value=''
  editId.value=reward.id;formIcon.value=reward.icon;formTitle.value=reward.title
  formDescription.value=reward.description;formCost.value=String(reward.points)
  formStock.value=reward.stock===null?'':String(reward.stock)
  formCredit.value=String(reward.goalCreditYen||0)
  formActive.value=reward.active;formOpen.value=true
 }
-function openCreate(){resetForm();formOpen.value=true}
+function openCreate(){resetForm();error.value='';formOpen.value=true}
 function selectView(next:'shop'|'achievements'|'lottery'|'history'){
  if(view.value===next)return
  clearLotteryResult()
@@ -936,7 +937,8 @@ const dateText=(stamp:string)=>stamp?new Date(stamp).toLocaleDateString('zh-CN',
        </label>
        <small class="reward-credit-help">大于 0 时，兑换人须选择已关联累计储值的心愿。属于家庭奖励额度，不是实际存款。</small>
        <label class="checkbox-line"><input v-model="formActive" type="checkbox"/> 上架</label>
-       <button type="submit" class="save-btn" :disabled="busy">{{ busy?'保存中…':'保存奖励' }}</button>
+       <p v-if="error" role="alert" aria-live="polite" class="points-error">{{ error }}</p>
+       <button type="submit" class="save-btn" :disabled="busy" @click.prevent="saveReward">{{ busy?'保存中…':'保存奖励' }}</button>
      </form>
      </EditBottomSheet>
      <div v-if="recentGroupOrders.length" class="pool-section">
