@@ -16,7 +16,14 @@ test('bottom sheet content preserves vertical scrolling and interactive controls
  assert.match(source,/\.edit-sheet-content :deep\(button\)\{touch-action:manipulation\}/)
 })
 
-test('detached Teleport layers are pruned while nested sheets keep inert protection',()=>{
+test('detached Teleport layers are pruned and lower sheets cannot intercept taps',()=>{
  assert.match(source,/node\.isConnected\)sheetLayers\.splice\(index,1\)/)
- assert.match(source,/item\.node\.inert=hidden/)
+ assert.match(source,/item\.node\.inert=false/)
+ assert.match(source,/item\.node\.style\.pointerEvents=hidden\?'none':'auto'/)
+ assert.doesNotMatch(source,/item\.node\.inert=hidden/)
+})
+
+test('sheet z-order stays monotonic across close-and-reopen cycles',()=>{
+ assert.doesNotMatch(source,/if\(activeSheetLocks===0\)sheetOrder=0/)
+ assert.match(source,/layerZIndex\.value=\(props\.priority==='confirmation'\?1000000:10000\)\+\(\+\+sheetOrder\)/)
 })

@@ -11,10 +11,12 @@ function syncSheetLayers(){
  const top=sheetLayers.reduce((highest,item)=>item.z>highest?item.z:highest,0)
  for(const item of sheetLayers){
   const hidden=item.z!==top
-  // The higher sheet's full-screen scrim already blocks pointer input to
-  // lower sheets. Do not use inert here: a stale inert state can leave the
-  // visible Teleport dialog on screen but make every control unresponsive.
-  item.node.inert=hidden
+  // Avoid inert on Teleport roots: on iOS a stale inert state can leave a
+  // visible dialog on screen while every control inside it stops responding.
+  // The top sheet's full-screen scrim blocks lower sheets; pointer-events and
+  // aria-hidden keep those lower layers out of hit testing and accessibility.
+  item.node.inert=false
+  item.node.style.pointerEvents=hidden?'none':'auto'
   if(hidden)item.node.setAttribute('aria-hidden','true')
   else item.node.removeAttribute('aria-hidden')
  }
@@ -60,11 +62,11 @@ function onKeydown(event:KeyboardEvent){
 }
 onMounted(()=>{
  previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null
- if(activeSheetLocks===0)sheetOrder=0
+ // Keep the sequence monotonic. A Teleport node can briefly remain connected
+ // during an iOS view transition after its component begins unmounting; never
+ // let a newly opened sheet receive a lower z-index than that older node.
  lockSheetScroll()
- // Teleported siblings do not follow component parent order. The newest
- // nested sheet must be visually and interactively above its parent.
- layerZIndex.value=(props.priority==='confirmation'?11500:10000)+(++sheetOrder)
+ layerZIndex.value=(props.priority==='confirmation'?1000000:10000)+(++sheetOrder)
  void nextTick(()=>{
   if(layer.value){sheetLayers.push({node:layer.value,z:layerZIndex.value});syncSheetLayers()}
   dialog.value?.focus({preventScroll:true})
@@ -75,6 +77,7 @@ onBeforeUnmount(()=>{
   const index=sheetLayers.findIndex(entry=>entry.node===layer.value)
   if(index!==-1)sheetLayers.splice(index,1)
   layer.value.inert=false
+  layer.value.style.pointerEvents=''
   layer.value.removeAttribute('aria-hidden')
   syncSheetLayers()
  }
