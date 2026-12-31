@@ -14,7 +14,7 @@ function syncSheetLayers(){
   // The higher sheet's full-screen scrim already blocks pointer input to
   // lower sheets. Do not use inert here: a stale inert state can leave the
   // visible Teleport dialog on screen but make every control unresponsive.
-  item.node.inert=false
+  item.node.inert=hidden
   if(hidden)item.node.setAttribute('aria-hidden','true')
   else item.node.removeAttribute('aria-hidden')
  }
