@@ -122,12 +122,14 @@ function unlockSheetScroll(){
 
 <style scoped>
 .edit-sheet-layer{position:fixed;inset:0;isolation:isolate;
- pointer-events:none}
-.edit-sheet-scrim{position:absolute;inset:0;pointer-events:auto;
+ /* Keep the full-screen layer hit-testable on iOS PWAs. Its scrim handles
+    outside taps, while the dialog is an explicitly higher interactive layer. */
+ pointer-events:auto;touch-action:pan-y;-webkit-tap-highlight-color:transparent}
+.edit-sheet-scrim{position:absolute;z-index:0;inset:0;pointer-events:auto;
  background:rgb(20 35 28 / 43%);animation:sheet-fade .2s ease-out both}
-.edit-sheet-dialog{position:absolute;bottom:0;left:50%;width:100%;
+.edit-sheet-dialog{position:absolute;z-index:1;bottom:0;left:50%;width:100%;
  max-width:620px;max-height:calc(100dvh - 14px);display:flex;flex-direction:column;
- overflow:hidden;pointer-events:auto;background:#fff;border-radius:22px 22px 0 0;
+ overflow:hidden;pointer-events:auto;touch-action:pan-y;background:#fff;border-radius:22px 22px 0 0;
  box-shadow:0 -8px 36px rgb(20 35 28 / 16%);
  transform:translateX(-50%);animation:sheet-slide .24s cubic-bezier(.2,.8,.2,1) both;
  outline:none}
